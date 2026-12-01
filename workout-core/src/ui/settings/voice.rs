@@ -1,20 +1,25 @@
-//! Settings ▸ Voice: the voice-coach and beep switches, then the coach's voice: Automatic (the
-//! browser picks an English voice), every recorded voice pack in the voices folder, and the
-//! browser's English voices. Tap a row to choose it; its play button previews it.
+//! Settings ▸ Voice: the voice-coach and beep switches; a switch for each optional call
+//! (countdown, halfway, ten seconds left, encouragement, humour), so anyone can drop just the one
+//! that bothers them; then the coach's voice, picked by two switches (Voice: Female / Male,
+//! Accent: Off / On) with one row to hear it, and any actors' voice packs below by name. A row's
+//! play button previews it.
 //!
-//! A pack's row says how many recordings it has and, when it lacks lines the current routine
-//! needs, which ones (the device voice says those).
+//! A pack's row says, when it lacks lines the current routine needs, which ones (the device
+//! voice says those).
 
+use std::cell::Cell;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use agg_gui::{
-    DrawCtx, Event, EventResult, FlexColumn, HAnchor, Insets, Rect, Size, Widget, WidgetBase,
+    DrawCtx, Event, EventResult, FlexColumn, HAnchor, Insets, Rect, SegmentedControl, Size,
+    VAnchor, Widget, WidgetBase,
 };
 
 use crate::fonts::{fa, Fonts};
 use crate::state::AppState;
 use crate::theme;
-use crate::voice::VoiceChoice;
+use crate::voice::{Gender, VoiceChoice};
 use crate::widget_common;
 
 use super::super::home::section_label;
@@ -199,13 +204,90 @@ fn short_list(items: &[String], show: usize) -> String {
     )
 }
 
+/// What a pack still lacks for the routine, and files it could not place, as one warning.
+fn pack_warning(
+    pack: &crate::voice::VoicePack,
+    routine: &[crate::exercises::ExerciseId],
+) -> Option<String> {
+    let missing = pack.missing_for(routine);
+    let mut warnings = Vec::new();
+    if !missing.is_empty() {
+        warnings.push(format!(
+            "Not yet recorded for your routine: {}. The device voice says those.",
+            short_list(&missing, 4)
+        ));
+    }
+    if !pack.unrecognized.is_empty() {
+        warnings.push(format!(
+            "Files with unknown names (check the spelling): {}.",
+            short_list(&pack.unrecognized, 3)
+        ));
+    }
+    (!warnings.is_empty()).then(|| warnings.join(" "))
+}
+
+/// A titled two-way choice.
+fn two_way(
+    fonts: &Fonts,
+    title: &str,
+    labels: [&str; 2],
+    selected: Option<usize>,
+    on_change: impl FnMut(usize) + 'static,
+) -> Box<dyn Widget> {
+    let control = SegmentedControl::new(
+        labels.iter().map(|l| l.to_string()).collect(),
+        Rc::new(Cell::new(selected.unwrap_or(usize::MAX))),
+        Arc::clone(&fonts.bold),
+    )
+    .with_font_size(14.0)
+    .with_min_size(Size::new(200.0, 38.0))
+    .with_v_anchor(VAnchor::CENTER)
+    .on_change(on_change);
+    row(fonts, title, "", Box::new(control))
+}
+
+/// Gender and Accent: the two switches that pick the built-in coach. Neither shows a choice
+/// while an actor's voice is coaching.
+fn coach_picker(state: &AppState, fonts: &Fonts) -> FlexColumn {
+    let settings = state.settings();
+    let built_in = settings.coach == VoiceChoice::Automatic;
+    let gender = settings.coach_gender;
+    let accent = settings.coach_accent;
+    let s = state.clone();
+    let g = two_way(
+        fonts,
+        "Voice",
+        ["Female", "Male"],
+        built_in.then_some(match gender {
+            Gender::Female => 0,
+            Gender::Male => 1,
+        }),
+        move |i| {
+            let gender = if i == 0 { Gender::Female } else { Gender::Male };
+            s.set_coach_voice(gender, s.settings().coach_accent);
+        },
+    );
+    let s = state.clone();
+    let a = two_way(
+        fonts,
+        "Accent",
+        ["Off", "On"],
+        built_in.then_some(usize::from(accent)),
+        move |i| s.set_coach_voice(s.settings().coach_gender, i == 1),
+    );
+    FlexColumn::new()
+        .with_h_anchor(HAnchor::STRETCH)
+        .add(g)
+        .add(a)
+}
+
 /// The Voice tab.
 pub fn build(state: &AppState, fonts: &Fonts) -> FlexColumn {
     let mut column = FlexColumn::new()
         .add(row(
             fonts,
             "Voice coach",
-            "Announces each exercise, counts down, calls halfway and switch sides.",
+            "Announces each exercise and what's next, says \"Begin!\" and \"Switch sides\". The switches below add or drop the rest.",
             toggle(state, |s| s.voice, |s, v| s.voice = v),
         ))
         .add(row(
@@ -214,90 +296,122 @@ pub fn build(state: &AppState, fonts: &Fonts) -> FlexColumn {
             "A tick on the last three seconds and a tone at each start.",
             toggle(state, |s| s.beeps, |s, v| s.beeps = v),
         ))
+        .add(section_label(fonts, "WHAT THE COACH SAYS"))
+        .add(row(
+            fonts,
+            "Countdown",
+            "\"Three, two, one\" at the end of every exercise and rest.",
+            toggle(state, |s| s.say_countdown, |s, v| s.say_countdown = v),
+        ))
+        .add(row(
+            fonts,
+            "Halfway call",
+            "\"Halfway there\" in the middle of each exercise.",
+            toggle(state, |s| s.say_halfway, |s, v| s.say_halfway = v),
+        ))
+        .add(row(
+            fonts,
+            "Ten seconds left",
+            "A heads-up near the end of exercises 40 seconds or longer.",
+            toggle(state, |s| s.say_ten_seconds, |s, v| s.say_ten_seconds = v),
+        ))
+        .add(row(
+            fonts,
+            "Encouragement",
+            "A cheer partway through each exercise, and \"Last one!\" for the final exercise.",
+            toggle(state, |s| s.encouragement, |s, v| s.encouragement = v),
+        ))
+        .add(row(
+            fonts,
+            "Humour",
+            "Lets a recorded voice crack jokes. Off keeps it to the plain lines.",
+            toggle(state, |s| s.humor, |s, v| s.humor = v),
+        ))
         .add(section_label(fonts, "COACH'S VOICE"));
-    let preview_name = state.preview_exercise().info().name;
-    column = column.add(note(
-        fonts,
-        &format!("Tap a voice to choose it. The play button plays a sample ({preview_name}, your first exercise)."),
-    ));
-    column = column.add(voice_row(
-        state,
-        fonts,
-        VoiceChoice::Automatic,
-        "Automatic".into(),
-        "Your device's best English voice.".into(),
-        None,
-    ));
+    column = column.add(Box::new(coach_picker(state, fonts)));
 
     let routine = state.settings().routine;
-    match state.voice_packs() {
-        None => {
-            column = column.add(note(fonts, "Looking for recorded voices…"));
-        }
-        Some(packs) => {
-            for pack in packs {
-                let mut detail = String::new();
-                if !pack.about.is_empty() {
-                    detail.push_str(&pack.about);
-                    detail.push(' ');
-                }
-                let n = pack.file_count();
-                let plural = if n == 1 { "" } else { "s" };
-                detail.push_str(&format!("Recorded voice, {n} recording{plural}."));
-                let missing = pack.missing_for(&routine);
-                let mut warnings = Vec::new();
-                if !missing.is_empty() {
-                    warnings.push(format!(
-                        "Not yet recorded for your routine: {}. The device voice says those.",
-                        short_list(&missing, 4)
-                    ));
-                }
-                if !pack.unrecognized.is_empty() {
-                    warnings.push(format!(
-                        "Files with unknown names (check the spelling): {}.",
-                        short_list(&pack.unrecognized, 3)
-                    ));
-                }
-                let warning = (!warnings.is_empty()).then(|| warnings.join(" "));
-                column = column.add(voice_row(
-                    state,
-                    fonts,
-                    VoiceChoice::Pack(pack.id.clone()),
-                    pack.name.clone(),
-                    detail,
-                    warning,
-                ));
+    let packs = state.voice_packs();
+    let coach = state.pack_for(&VoiceChoice::Automatic);
+    let settings = state.settings();
+    match &coach {
+        Some(pack) => {
+            let wanted_accent = settings.coach_accent;
+            let stand_in = pack.gender != Some(settings.coach_gender)
+                || pack.accent.is_empty() == wanted_accent;
+            let mut warning = pack_warning(pack, &routine);
+            if stand_in {
+                let note =
+                    "There is no voice for that choice yet, so this one stands in.".to_string();
+                warning = Some(match warning {
+                    Some(w) => format!("{note} {w}"),
+                    None => note,
+                });
             }
-        }
-    }
-    // A chosen pack that is no longer in the folder.
-    if let VoiceChoice::Pack(id) = state.settings().coach {
-        let loaded = state.voice_packs();
-        if loaded.is_some() && state.pack_for(&VoiceChoice::Pack(id.clone())).is_none() {
-            column = column.add(note(
+            let accent = if pack.accent.is_empty() {
+                "American".to_string()
+            } else {
+                pack.accent.clone()
+            };
+            column = column.add(voice_row(
+                state,
                 fonts,
-                &format!("The voice \"{id}\" you chose is not in the voices folder any more; the device voice coaches instead."),
+                VoiceChoice::Automatic,
+                pack.name.clone(),
+                format!("{} {accent} voice.", pack.about).trim().to_string(),
+                warning,
+            ));
+        }
+        None if packs.is_none() => {
+            column = column.add(note(fonts, "Loading the coach's voices…"));
+        }
+        None => {
+            column = column.add(voice_row(
+                state,
+                fonts,
+                VoiceChoice::Automatic,
+                "Device voice".into(),
+                "No recorded coach is installed, so your device's speech voice coaches.".into(),
+                None,
             ));
         }
     }
 
-    let system = state.system_voices();
-    if !system.is_empty() {
-        column = column.add(section_label(fonts, "DEVICE VOICES"));
-        for v in system {
+    // Actors' voices: packs without a gender, chosen by name.
+    let actors: Vec<_> = packs
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|p| p.gender.is_none())
+        .collect();
+    if !actors.is_empty() {
+        column = column.add(section_label(fonts, "OTHER VOICES"));
+        for pack in actors {
+            let mut detail = pack.about.clone();
+            let n = pack.file_count();
+            let plural = if n == 1 { "" } else { "s" };
+            detail.push_str(&format!(" Recorded voice, {n} recording{plural}."));
+            let warning = pack_warning(&pack, &routine);
             column = column.add(voice_row(
                 state,
                 fonts,
-                VoiceChoice::System(v.name.clone()),
-                // "Microsoft David - English (United States)": the language is on the next line.
-                v.name.split(" - ").next().unwrap_or(&v.name).to_string(),
-                v.lang.clone(),
-                None,
+                VoiceChoice::Pack(pack.id.clone()),
+                pack.name.clone(),
+                detail.trim().to_string(),
+                warning,
+            ));
+        }
+    }
+    // A chosen pack that is no longer in the folder.
+    if let VoiceChoice::Pack(id) = &settings.coach {
+        if state.voice_packs().is_some() && state.pack_for(&settings.coach).is_none() {
+            column = column.add(note(
+                fonts,
+                &format!("The voice \"{id}\" you chose is not in the voices folder any more; the coach above speaks instead."),
             ));
         }
     }
     column.add(note(
         fonts,
-        "Recorded voices are folders of audio files in the app's voices folder (web/public/voices). Its README says what to record and how to name the files.",
+        "More voices are folders of recordings in the app's voices folder (web/public/voices). Its README says what to record and how to name the files.",
     ))
 }

@@ -33,7 +33,8 @@ fix it, keep the test. Never weaken or delete a test to make it pass.
 workout-core/   rlib, everything testable (see src/lib.rs for the module map)
   src/exercises.rs the exercise library (stable keys) and the classic circuit
   src/session.rs  the running workout and the coach's cues (utterances, beeps)
-  src/voice.rs    the coach's lines, voice packs (takes, per-exercise lines), the script
+  src/voice/      the coach's lines, voice packs (takes, per-exercise lines, funny takes),
+                  coach picking by gender/accent; script.rs writes the actors' script
   src/state/      AppState: screens, session, settings, history; coach.rs (voices),
                   routine.rs (routine editing, Settings tabs)
   src/figure/     2D skeleton (FK + IK), motions (classic.rs, extras.rs), renderer
@@ -45,7 +46,10 @@ workout-web/    cdylib: the browser Platform (speechSynthesis, Web Audio beeps a
                 playback, wake lock, localStorage, Date), ?demo history, pause when hidden
 web/            index.html + vite bootstrap + manifest (installable on a phone home screen)
   voices-index.ts Vite plugin: indexes public/voices/<pack>/ into voices/index.json
-  public/voices/  recorded voice packs; README.md (how to record), SCRIPT.md/.csv (generated)
+  public/voices/  voice packs (laura, liam, charlie, alice: the built-in coaches); README.md
+                  (how to record), SCRIPT.md/.csv (generated)
+  scripts/        elevenlabs-voice.ts + coach-lines.ts: generate a coach pack with ElevenLabs
+                  (key in web/.env.local, git-ignored)
 ```
 
 ## Build, test, run

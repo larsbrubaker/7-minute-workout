@@ -72,18 +72,39 @@ impl AppState {
         request_draw();
     }
 
-    /// The pack `choice` names, if it is a pack and has loaded.
+    /// The pack that speaks for `choice`, once the voices have loaded: the named pack, or for
+    /// the built-in coach the pack the Gender and Accent settings pick.
     pub fn pack_for(&self, choice: &VoiceChoice) -> Option<VoicePack> {
-        let VoiceChoice::Pack(id) = choice else {
-            return None;
-        };
         let inner = self.inner.borrow();
-        inner
-            .voice_packs
-            .as_ref()?
-            .iter()
-            .find(|p| &p.id == id)
-            .cloned()
+        let packs = inner.voice_packs.as_ref()?;
+        match choice {
+            VoiceChoice::Pack(id) => packs.iter().find(|p| &p.id == id).cloned(),
+            VoiceChoice::Automatic => voice::pick_coach(
+                packs,
+                inner.settings.coach_gender,
+                inner.settings.coach_accent,
+            )
+            .cloned(),
+            VoiceChoice::System(_) => None,
+        }
+    }
+
+    /// Choose the built-in coach by gender and accent (and stop using an actor's pack).
+    pub fn set_coach_voice(&self, gender: voice::Gender, accent: bool) {
+        self.select_coach_with(|s| {
+            s.coach = VoiceChoice::Automatic;
+            s.coach_gender = gender;
+            s.coach_accent = accent;
+        });
+    }
+
+    fn select_coach_with(&self, f: impl FnOnce(&mut crate::settings::Settings)) {
+        self.update_settings(f);
+        {
+            let mut inner = self.inner.borrow_mut();
+            Self::bump_detail(&mut inner);
+        }
+        self.apply_coach();
     }
 
     /// Point the platform at the chosen voice: the browser voice to speak with, and the
@@ -109,11 +130,12 @@ impl AppState {
     fn say_as(&self, choice: &VoiceChoice, utterance: &Utterance, interrupt: bool) {
         if let Some(pack) = self.pack_for(choice) {
             let platform = self.platform.clone();
+            let humor = self.settings().humor;
             let urls = {
                 let mut inner = self.inner.borrow_mut();
                 inner
                     .takes
-                    .resolve(&pack, utterance, &mut || platform.random())
+                    .resolve(&pack, utterance, humor, &mut || platform.random())
             };
             if let Some(urls) = urls {
                 self.platform.play_clips(&urls, &utterance.text, interrupt);

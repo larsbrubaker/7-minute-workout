@@ -14,6 +14,8 @@ recording session.
 voices/
   sam/                     one folder per voice; the folder name is its id (lowercase, no spaces)
     pack.json              optional: {"name": "Sam", "about": "Warm and upbeat."}
+                           (a built-in coach also has "gender": "female"/"male" and
+                           "accent": "" or "British"; the app's Voice / Accent switches pick by them)
     get-ready.mp3          general lines, named after the line
     halfway.mp3
     halfway.2.mp3          a second take of the same line
@@ -36,6 +38,9 @@ voices/
 - **Takes.** Record a line as many times as you like: `halfway.mp3`, `halfway.2.mp3`,
   `halfway.3.mp3`. The coach draws one at random each time and never the one it played last
   time, so a workout night after night does not repeat the same words.
+- **Funny takes.** Label a take `fun` (`halfway.fun.mp3`, `halfway.fun-2.mp3`) and it only plays
+  while the listener has Humour switched on, so the jokes never stand between someone and a
+  plain coach.
 - **Lines for one exercise.** Any general line can also be recorded for a single exercise by
   putting it in the exercise's folder under the same name: `squats/halfway.mp3` → "You're
   halfway through your squats, hang in there!" These join the general takes in the hat the
@@ -44,6 +49,12 @@ voices/
 - **Missing lines are fine.** Whatever a pack has not recorded is spoken by the device's
   voice, and Settings ▸ Voice lists what is still missing for the current routine. Files whose
   names it does not recognise are listed there too, to catch typos.
+
+## Generated voices
+
+`web/scripts/elevenlabs-voice.ts` renders a whole pack with ElevenLabs from the wordings in
+`web/scripts/coach-lines.ts` (several per line, funny ones apart, and lines for each exercise).
+See the header of that script for how to run it.
 
 ## Recording tips
 

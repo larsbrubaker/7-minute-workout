@@ -57,6 +57,18 @@ impl Segment {
 pub struct Plan {
     pub segments: Vec<Segment>,
     pub rounds: u32,
+    /// Which optional calls the coach makes.
+    pub calls: Calls,
+}
+
+/// The coach's optional calls, from the settings (each has its own switch, so a user can turn
+/// off just the one they find annoying).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Calls {
+    pub countdown: bool,
+    pub halfway: bool,
+    pub ten_seconds: bool,
+    pub encourage: bool,
 }
 
 impl Plan {
@@ -100,6 +112,12 @@ impl Plan {
         Self {
             segments,
             rounds: s.rounds,
+            calls: Calls {
+                countdown: s.say_countdown,
+                halfway: s.say_halfway,
+                ten_seconds: s.say_ten_seconds,
+                encourage: s.encouragement,
+            },
         }
     }
 

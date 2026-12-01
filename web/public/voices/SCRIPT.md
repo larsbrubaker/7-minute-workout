@@ -2,7 +2,7 @@
 
 Everything the coach says, and the file each recording goes in. This file is generated from `workout-core/src/voice.rs` (`cargo run -p workout-core --example voice_script`); edit that, not this. How to record and where the files go: [README.md](README.md).
 
-File names are shown without an extension: save `halfway.mp3`, `halfway.m4a`, `halfway.wav` … whichever format you export. More takes of any line go beside it as `halfway.2.mp3`, `halfway.3.mp3` (anything after the first dot is yours to name); the coach picks a different take each time.
+File names are shown without an extension: save `halfway.mp3`, `halfway.m4a`, `halfway.wav` … whichever format you export. More takes of any line go beside it as `halfway.2.mp3`, `halfway.3.mp3` (anything after the first dot is yours to name); the coach picks a different take each time. Label a funny take `fun` (`halfway.fun.mp3`, `halfway.fun-2.mp3`): it only plays while the listener has Humour switched on.
 
 ## General lines
 
@@ -19,8 +19,10 @@ These go straight in your voice folder. Record all of them; any that are missing
 | `three` | Three. | Three seconds before any exercise or rest ends. |
 | `two` | Two. | Two seconds before the end. |
 | `one` | One. | One second before the end. |
-| `go` | Go! | An exercise starts. (With no rest between exercises, the name comes first: "Squats. Go!") |
+| `go` | Begin! | An exercise starts. (With no rest between exercises, the name comes first: "Squats. Begin!") |
+| `last-go` | Last one! Give it everything. Begin! | The last exercise of the workout starts, instead of "Begin!". |
 | `halfway` | Halfway there. | Halfway through an exercise. |
+| `encourage` | You've got this! | A cheer during an exercise when Encouragement is on: two-thirds of the way through, and also a quarter of the way in exercises of 40 seconds or more. Record lots of takes, and funny ones for single exercises. |
 | `switch-sides` | Switch sides. | Halfway through a one-sided exercise (the side plank), instead of "Halfway there". |
 | `ten-seconds` | Ten seconds left. | Ten seconds before the end of exercises 40 seconds or longer. |
 | `rest` | Rest. | An exercise ends and a rest begins. |
@@ -35,7 +37,7 @@ These go straight in your voice folder. Record all of them; any that are missing
 
 ## Exercise names
 
-One folder per exercise, named exactly as below, with the name recording in it (`squats/name.mp3`). Record the names of every exercise you want coached; the classic circuit is the first twelve. Say the name on its own, ending as if a full stop follows: it plays after "Next up:" and "First up:", and before "Go!" when there is no rest.
+One folder per exercise, named exactly as below, with the name recording in it (`squats/name.mp3`). Record the names of every exercise you want coached; the classic circuit is the first twelve. Say the name on its own, ending as if a full stop follows: it plays after "Next up:" and "First up:", and before "Begin!" when there is no rest.
 
 | File | Say | Exercise |
 |---|---|---|
@@ -78,4 +80,5 @@ An exercise's own take of a line that leads into the name says the name itself: 
 | `<exercise>/first-up` | "We're starting with jumping jacks!" |
 | `<exercise>/go` | "Squats, let's go!" |
 | `<exercise>/halfway` | "Halfway through your squats, hang in there." |
+| `<exercise>/encourage` | "Sit back like there's a chair. There isn't. Don't sit." |
 | `<exercise>/ten-seconds` | "Ten more seconds of plank, you've got this." |

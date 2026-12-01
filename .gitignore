@@ -20,3 +20,9 @@ Thumbs.db
 
 # Local agent state
 .claude/settings.local.json
+
+# Secrets (the ElevenLabs API key for scripts/elevenlabs-voice.ts)
+.env
+.env.*
+**/.env
+**/.env.*

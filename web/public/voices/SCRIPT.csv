@@ -8,8 +8,10 @@ file,say,when,required
 "three","Three.","Three seconds before any exercise or rest ends.",yes
 "two","Two.","Two seconds before the end.",yes
 "one","One.","One second before the end.",yes
-"go","Go!","An exercise starts. (With no rest between exercises, the name comes first: ""Squats. Go!"")",yes
+"go","Begin!","An exercise starts. (With no rest between exercises, the name comes first: ""Squats. Begin!"")",yes
+"last-go","Last one! Give it everything. Begin!","The last exercise of the workout starts, instead of ""Begin!"".",yes
 "halfway","Halfway there.","Halfway through an exercise.",yes
+"encourage","You've got this!","A cheer during an exercise when Encouragement is on: two-thirds of the way through, and also a quarter of the way in exercises of 40 seconds or more. Record lots of takes, and funny ones for single exercises.",yes
 "switch-sides","Switch sides.","Halfway through a one-sided exercise (the side plank), instead of ""Halfway there"".",yes
 "ten-seconds","Ten seconds left.","Ten seconds before the end of exercises 40 seconds or longer.",yes
 "rest","Rest.","An exercise ends and a rest begins.",yes

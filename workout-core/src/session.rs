@@ -12,10 +12,17 @@
 //!
 //! What the coach says:
 //! - get ready: "Get ready. First up: jumping jacks."
-//! - each exercise start: a start beep and "Go!" (with the name when there was no rest
+//! - each exercise start: a start beep and "Begin!" (with the name when there was no rest
 //!   announcing it);
 //! - halfway: "Switch sides" for one-sided exercises, otherwise "Halfway there";
 //! - "Ten seconds left" in exercises of 40 s or more;
+//!
+//! The countdown words, "Halfway there", "Ten seconds left" and the encouragement each have
+//! their own switch (`plan::Calls`); "Switch sides", the exercise names and "Begin!" are always
+//! said, since a workout needs them.
+//! - with Encouragement on, a cheer two-thirds of the way through each exercise of 20 s or
+//!   more (and a quarter of the way in at 40 s or more), and "Last one!" as the final exercise
+//!   starts;
 //! - the last three seconds of every segment: a tick and "3", "2", "1";
 //! - each rest: a stop beep and "Rest. Next up: wall sit." ("Round one done…" between rounds);
 //! - the end: a fanfare and "Workout complete! Great job."
@@ -64,6 +71,22 @@ fn say_line(key: &'static str, ex: ExerciseId, interrupt: bool) -> Cue {
     let text = voice::line_by_key(key).map_or(key, |l| l.text);
     say(text, vec![Phrase::about(key, ex)], interrupt)
 }
+
+/// What the device voice says for a cheer (a voice pack plays its own `encourage` takes).
+pub const ENCOURAGEMENTS: [&str; 12] = [
+    "You've got this!",
+    "Keep it up, looking strong!",
+    "Breathe. You're doing great.",
+    "Stay with it!",
+    "Nice form. Keep going!",
+    "Push through, almost there!",
+    "That's the way!",
+    "Strong work!",
+    "You're tougher than this exercise.",
+    "Keep moving, you're crushing it!",
+    "Every second counts!",
+    "Look at you go!",
+];
 
 /// The voice-pack key of a countdown number.
 fn count_key(n: u32) -> &'static str {
@@ -316,14 +339,17 @@ impl Session {
                 )]
             }
             SegmentKind::Exercise { .. } => {
+                let last = self.plan.calls.encourage && self.seg + 1 == self.plan.segments.len();
+                let go = if last { "last-go" } else { "go" };
                 let cue = if name_exercise {
+                    let go_text = if last { "Last one! Begin!" } else { "Begin!" };
                     say(
-                        format!("{}. Go!", ex.spoken),
-                        vec![Phrase::name(id), Phrase::about("go", id)],
+                        format!("{}. {go_text}", ex.spoken),
+                        vec![Phrase::name(id), Phrase::about(go, id)],
                         true,
                     )
                 } else {
-                    say_line("go", id, true)
+                    say_line(go, id, true)
                 };
                 vec![Cue::Beep(Beep::Go), cue]
             }
@@ -367,12 +393,22 @@ impl Session {
                 if ex.switch_sides {
                     cues.push(Cue::Beep(Beep::Tick));
                     cues.push(say_line("switch-sides", ex.id, true));
-                } else if d >= 20.0 {
+                } else if d >= 20.0 && self.plan.calls.halfway {
                     cues.push(say_line("halfway", ex.id, false));
                 }
             }
-            if d >= 40.0 && crossed(d - 10.0) {
+            if self.plan.calls.ten_seconds && d >= 40.0 && crossed(d - 10.0) {
                 cues.push(say_line("ten-seconds", ex.id, false));
+            }
+            if self.plan.calls.encourage {
+                let marks = [(0.7, 20.0), (0.25, 40.0)];
+                for (k, (at, min)) in marks.into_iter().enumerate() {
+                    if d >= min && crossed(d * at) {
+                        // Vary the device voice's line by where in the workout this is.
+                        let text = ENCOURAGEMENTS[(self.seg * 5 + k * 7) % ENCOURAGEMENTS.len()];
+                        cues.push(say(text, vec![Phrase::about("encourage", ex.id)], false));
+                    }
+                }
             }
         }
         let id = segment.featured().id;
@@ -380,11 +416,13 @@ impl Session {
             let t = d - f64::from(k);
             if t >= 1.0 && crossed(t) {
                 cues.push(Cue::Beep(Beep::Tick));
-                cues.push(say(
-                    number_word(k),
-                    vec![Phrase::about(count_key(k), id)],
-                    true,
-                ));
+                if self.plan.calls.countdown {
+                    cues.push(say(
+                        number_word(k),
+                        vec![Phrase::about(count_key(k), id)],
+                        true,
+                    ));
+                }
             }
         }
     }
@@ -397,6 +435,14 @@ mod tests {
 
     fn classic() -> (Session, Vec<Cue>) {
         Session::start(Plan::from_settings(&Settings::default()))
+    }
+
+    /// The classic workout with Encouragement off: only the essential calls.
+    fn quiet() -> (Session, Vec<Cue>) {
+        Session::start(Plan::from_settings(&Settings {
+            encouragement: false,
+            ..Settings::default()
+        }))
     }
 
     fn spoken(cues: &[Cue]) -> Vec<String> {
@@ -430,14 +476,14 @@ mod tests {
     fn the_get_ready_counts_down_then_says_go() {
         let (mut s, _) = classic();
         let cues = run(&mut s, 10.5);
-        assert_eq!(spoken(&cues), ["three", "two", "one", "Go!"]);
+        assert_eq!(spoken(&cues), ["three", "two", "one", "Begin!"]);
         assert!(cues.contains(&Cue::Beep(Beep::Go)));
         assert!(s.segment().is_exercise());
     }
 
     #[test]
     fn an_exercise_calls_halfway_and_rest_names_the_next() {
-        let (mut s, _) = classic();
+        let (mut s, _) = quiet();
         run(&mut s, 10.5);
         let cues = run(&mut s, 30.0);
         assert_eq!(
@@ -456,7 +502,7 @@ mod tests {
 
     #[test]
     fn the_side_plank_says_switch_sides() {
-        let (mut s, _) = classic();
+        let (mut s, _) = quiet();
         // Everything up to the side plank, plus 16 s into it.
         let to_side_plank = s.plan().start_of(s.plan().segments.len() - 1);
         run(&mut s, to_side_plank + 0.5);
@@ -523,9 +569,9 @@ mod tests {
     fn skipping_moves_between_exercises() {
         let (mut s, _) = classic();
         let cues = s.skip_next();
-        assert_eq!(spoken(&cues), ["Jumping jacks. Go!"]);
+        assert_eq!(spoken(&cues), ["Jumping jacks. Begin!"]);
         let cues = s.skip_next();
-        assert_eq!(spoken(&cues), ["Wall sit. Go!"]);
+        assert_eq!(spoken(&cues), ["Wall sit. Begin!"]);
         assert_eq!(s.exercises_done(), 0, "skipped exercises are not done");
         s.advance(5.0);
         s.skip_back();
@@ -558,7 +604,7 @@ mod tests {
         let cues = run(&mut s, 30.0);
         assert_eq!(
             spoken(&cues).last().map(String::as_str),
-            Some("Wall sit. Go!")
+            Some("Wall sit. Begin!")
         );
     }
 
@@ -595,6 +641,8 @@ mod tests {
             "first-up",
             "go",
             "halfway",
+            "encourage",
+            "last-go",
             "switch-sides",
             "ten-seconds",
             "three",
@@ -606,6 +654,80 @@ mod tests {
         ] {
             assert!(keys.contains(key), "{key} never said");
         }
+    }
+
+    #[test]
+    fn encouragement_cheers_mid_exercise_and_calls_the_last_one() {
+        let (mut s, _) = classic();
+        run(&mut s, 10.5);
+        let cues = run(&mut s, 30.0);
+        let said = spoken(&cues);
+        assert_eq!(said[0], "Halfway there.");
+        assert!(ENCOURAGEMENTS.contains(&said[1].as_str()), "{said:?}");
+        assert_eq!(&said[2..5], ["three", "two", "one"]);
+        // Different exercises get different device-voice cheers.
+        let all: Vec<String> = spoken(&run(&mut s, 400.0));
+        let cheers: std::collections::BTreeSet<_> = all
+            .iter()
+            .filter(|t| ENCOURAGEMENTS.contains(&t.as_str()))
+            .collect();
+        assert!(cheers.len() >= 4, "{cheers:?}");
+        // The final exercise starts with "Last one!".
+        let (mut s, _) = classic();
+        let mut last = Vec::new();
+        for _ in 0..12 {
+            last = s.skip_next();
+        }
+        assert_eq!(spoken(&last), ["Side plank. Last one! Begin!"]);
+    }
+
+    #[test]
+    fn encouragement_off_says_only_the_essentials() {
+        let (mut s, _) = quiet();
+        let cues = run(&mut s, 481.0);
+        let said = spoken(&cues);
+        assert!(said.iter().all(|t| !ENCOURAGEMENTS.contains(&t.as_str())));
+        assert!(said.iter().all(|t| !t.contains("Last one")));
+    }
+
+    #[test]
+    fn each_optional_call_has_its_own_switch() {
+        let settings = Settings {
+            say_countdown: false,
+            say_halfway: false,
+            say_ten_seconds: false,
+            encouragement: false,
+            work_secs: 45,
+            ..Settings::default()
+        };
+        let (mut s, _) = Session::start(Plan::from_settings(&settings));
+        let total = s.plan().total_secs();
+        let cues = run(&mut s, total + 1.0);
+        let said = spoken(&cues);
+        for gone in ["three", "two", "one", "Halfway there.", "Ten seconds left."] {
+            assert!(!said.iter().any(|t| t == gone), "{gone} still said");
+        }
+        // The countdown still ticks (beeps are their own setting), and the essentials stay.
+        assert!(cues.iter().filter(|c| **c == Cue::Beep(Beep::Tick)).count() > 20);
+        assert!(said.iter().any(|t| t == "Switch sides."));
+        assert!(said.iter().any(|t| t == "Rest. Next up: Wall sit."));
+        assert!(said.iter().any(|t| t == "Begin!"));
+    }
+
+    #[test]
+    fn long_exercises_get_two_cheers() {
+        let settings = Settings {
+            work_secs: 45,
+            ..Settings::default()
+        };
+        let (mut s, _) = Session::start(Plan::from_settings(&settings));
+        run(&mut s, 10.5);
+        let cues = run(&mut s, 45.0);
+        let cheers = spoken(&cues)
+            .iter()
+            .filter(|t| ENCOURAGEMENTS.contains(&t.as_str()))
+            .count();
+        assert_eq!(cheers, 2);
     }
 
     #[test]

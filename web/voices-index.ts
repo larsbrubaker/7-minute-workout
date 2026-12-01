@@ -3,9 +3,10 @@
 //
 // Each folder in public/voices/ is one voice (folders starting with "_" or "." are skipped:
 // _template is the example). The index lists every audio file in it, one level of exercise
-// subfolders included, plus the name and description from its optional pack.json. In
+// subfolders included, plus the name, description, gender and accent from its optional
+// pack.json (a pack with a gender is a built-in coach the app's Gender / Accent switches pick). In
 // `vite dev` the index is built on each request, so new recordings show up on a reload; in
-// `vite build` it is written into the bundle. The app (workout-core/src/voice.rs) works out
+// `vite build` it is written into the bundle. The app (workout-core/src/voice/mod.rs) works out
 // which line each file is from its name.
 import { readdirSync, readFileSync, statSync, existsSync } from "node:fs";
 import { join } from "node:path";
@@ -17,6 +18,8 @@ interface PackEntry {
   id: string;
   name?: string;
   about?: string;
+  gender?: string;
+  accent?: string;
   files: string[];
 }
 
@@ -50,6 +53,8 @@ export function buildVoiceIndex(voicesDir: string): { packs: PackEntry[] } {
         const m = JSON.parse(readFileSync(meta, "utf8"));
         if (typeof m.name === "string") pack.name = m.name;
         if (typeof m.about === "string") pack.about = m.about;
+        if (typeof m.gender === "string") pack.gender = m.gender;
+        if (typeof m.accent === "string") pack.accent = m.accent;
       } catch {
         // A broken pack.json just means the folder name is shown.
       }

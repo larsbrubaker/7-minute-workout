@@ -12,6 +12,10 @@
 //! extension is free). The web build indexes the folders into `voices/index.json`, which
 //! [`VoicePack::parse_index`] reads.
 //!
+//! A take whose label starts with `fun` (`halfway.fun.mp3`, `burpees/next-up.fun-2.mp3`) is a
+//! funny one: it plays only while the Humour setting is on, so the jokes can be switched off
+//! without losing the pack.
+//!
 //! Playing a phrase draws one take from every recording that fits: the general takes of the
 //! line and that exercise's own takes, never the one it drew last time when there is a choice
 //! ([`TakePicker`]). A general take of a line that leads into the exercise's name (`next-up`,
@@ -19,7 +23,7 @@
 //! When a pack lacks a recording an utterance needs, the whole utterance falls back to speech
 //! synthesis, so a half-recorded pack still coaches every moment.
 //!
-//! [`script_markdown`] and [`script_csv`] write the recording script (`voices/SCRIPT.md`,
+//! [`script_markdown`] and [`script_csv`] (`script.rs`) write the recording script (`voices/SCRIPT.md`,
 //! `voices/SCRIPT.csv`) from this catalogue; `examples/voice_script.rs` regenerates them and a
 //! test keeps the committed copies in step.
 
@@ -27,19 +31,43 @@ use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::exercises::{ExerciseId, LIBRARY};
+use crate::exercises::ExerciseId;
+
+mod script;
+pub use script::{script_csv, script_markdown};
 
 /// Who coaches.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", content = "id", rename_all = "lowercase")]
 pub enum VoiceChoice {
-    /// The browser's speech synthesis with an English voice it picks.
+    /// The built-in coach the Gender and Accent settings pick (a voice pack whose `pack.json`
+    /// gives a gender, see [`pick_coach`]); speech synthesis when there is none.
     #[default]
     Automatic,
     /// One of the browser's speech-synthesis voices, by name.
     System(String),
     /// A recorded voice pack, by folder name.
     Pack(String),
+}
+
+/// A coach voice's gender (`pack.json`'s `gender`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Gender {
+    #[default]
+    Female,
+    Male,
+}
+
+/// The built-in coach for `gender` with (`accent`) or without an accent: the first pack that
+/// matches both, else one of that gender, else any built-in coach. Packs without a gender (an
+/// actor's) are never picked here; they are chosen by name.
+pub fn pick_coach(packs: &[VoicePack], gender: Gender, accent: bool) -> Option<&VoicePack> {
+    let coaches = || packs.iter().filter(|p| p.gender.is_some());
+    coaches()
+        .find(|p| p.gender == Some(gender) && p.accent.is_empty() != accent)
+        .or_else(|| coaches().find(|p| p.gender == Some(gender)))
+        .or_else(|| coaches().next())
 }
 
 /// A speech-synthesis voice the browser offers.
@@ -85,7 +113,7 @@ const fn lead_in(key: &'static str, text: &'static str, when: &'static str) -> L
 pub const NAME: &str = "name";
 
 /// Every general line, in the order a workout reaches them.
-pub const LINES: [Line; 22] = [
+pub const LINES: [Line; 24] = [
     line("get-ready", "Get ready.", "The workout starts."),
     line(
         "get-ready-2-rounds",
@@ -117,10 +145,20 @@ pub const LINES: [Line; 22] = [
     line("one", "One.", "One second before the end."),
     line(
         "go",
-        "Go!",
-        "An exercise starts. (With no rest between exercises, the name comes first: \"Squats. Go!\")",
+        "Begin!",
+        "An exercise starts. (With no rest between exercises, the name comes first: \"Squats. Begin!\")",
+    ),
+    line(
+        "last-go",
+        "Last one! Give it everything. Begin!",
+        "The last exercise of the workout starts, instead of \"Begin!\".",
     ),
     line("halfway", "Halfway there.", "Halfway through an exercise."),
+    line(
+        "encourage",
+        "You've got this!",
+        "A cheer during an exercise when Encouragement is on: two-thirds of the way through, and also a quarter of the way in exercises of 40 seconds or more. Record lots of takes, and funny ones for single exercises.",
+    ),
     line(
         "switch-sides",
         "Switch sides.",
@@ -249,6 +287,10 @@ struct IndexPack {
     #[serde(default)]
     about: Option<String>,
     #[serde(default)]
+    gender: Option<String>,
+    #[serde(default)]
+    accent: Option<String>,
+    #[serde(default)]
     files: Vec<String>,
 }
 
@@ -261,6 +303,10 @@ pub struct VoicePack {
     pub name: String,
     /// One line about the voice (`pack.json`'s `about`).
     pub about: String,
+    /// A built-in coach's gender; `None` for other packs (an actor's), chosen by name.
+    pub gender: Option<Gender>,
+    /// The accent ("British", "Australian"); empty for an American voice.
+    pub accent: String,
     /// Takes by (exercise folder, line key): URLs relative to the page.
     takes: HashMap<(Option<ExerciseId>, String), Vec<String>>,
     /// Files whose names match no line or exercise (shown so a typo is easy to spot).
@@ -284,6 +330,12 @@ impl VoicePack {
                         .filter(|n| !n.trim().is_empty())
                         .unwrap_or_else(|| p.id.clone()),
                     about: p.about.unwrap_or_default(),
+                    gender: match p.gender.as_deref().map(str::to_ascii_lowercase).as_deref() {
+                        Some("female") => Some(Gender::Female),
+                        Some("male") => Some(Gender::Male),
+                        _ => None,
+                    },
+                    accent: p.accent.unwrap_or_default().trim().to_string(),
                     id: p.id,
                     takes: HashMap::new(),
                     unrecognized: Vec::new(),
@@ -389,6 +441,14 @@ impl VoicePack {
     }
 }
 
+/// Whether the recording at `url` is a funny take (its label after the line key starts with
+/// `fun`: `halfway.fun.mp3`, `next-up.fun2.m4a`).
+pub fn is_funny(url: &str) -> bool {
+    let file = url.rsplit('/').next().unwrap_or(url);
+    let parts: Vec<&str> = file.split('.').collect();
+    parts.len() >= 3 && parts[1].to_ascii_lowercase().starts_with("fun")
+}
+
 /// Draws takes so the same recording does not play twice in a row when there is a choice.
 #[derive(Clone, Debug, Default)]
 pub struct TakePicker {
@@ -416,10 +476,12 @@ impl TakePicker {
     }
 
     /// The recordings `pack` plays for `utterance`, in order, or `None` when it lacks one.
+    /// Funny takes ([`is_funny`]) are left out unless `humor`.
     pub fn resolve(
         &mut self,
         pack: &VoicePack,
         utterance: &Utterance,
+        humor: bool,
         random: &mut dyn FnMut() -> f64,
     ) -> Option<Vec<String>> {
         let mut urls = Vec::new();
@@ -440,9 +502,11 @@ impl TakePicker {
             };
             // A general lead-in is only usable when the name it leads into is recorded.
             let general_ok = !needs_name || !name_takes.is_empty();
-            let mut candidates: Vec<&str> = own.iter().map(String::as_str).collect();
+            let allowed = |u: &&String| humor || !is_funny(u);
+            let mut candidates: Vec<&str> =
+                own.iter().filter(allowed).map(String::as_str).collect();
             if general_ok {
-                candidates.extend(general.iter().map(String::as_str));
+                candidates.extend(general.iter().filter(allowed).map(String::as_str));
             }
             if candidates.is_empty() {
                 return None;
@@ -455,105 +519,20 @@ impl TakePicker {
             urls.push(chosen.to_string());
             let was_general = general.iter().any(|g| g == chosen);
             if needs_name && was_general {
-                let names: Vec<&str> = name_takes.iter().map(String::as_str).collect();
+                let names: Vec<&str> = name_takes
+                    .iter()
+                    .filter(|u| humor || !is_funny(u))
+                    .map(String::as_str)
+                    .collect();
+                if names.is_empty() {
+                    return None;
+                }
                 let name_pool = format!("{pool}/{NAME}");
                 urls.push(self.pick(&name_pool, &names, random()).to_string());
             }
         }
         Some(urls)
     }
-}
-
-/// The recording script as Markdown (`voices/SCRIPT.md`).
-pub fn script_markdown() -> String {
-    let mut s = String::new();
-    s.push_str(
-        "# Voice script\n\n\
-         Everything the coach says, and the file each recording goes in. This file is generated \
-         from `workout-core/src/voice.rs` (`cargo run -p workout-core --example voice_script`); \
-         edit that, not this. How to record and where the files go: [README.md](README.md).\n\n\
-         File names are shown without an extension: save `halfway.mp3`, `halfway.m4a`, \
-         `halfway.wav` … whichever format you export. More takes of any line go beside it as \
-         `halfway.2.mp3`, `halfway.3.mp3` (anything after the first dot is yours to name); the \
-         coach picks a different take each time.\n\n\
-         ## General lines\n\n\
-         These go straight in your voice folder. Record all of them; any that are missing are \
-         spoken by the device's voice instead.\n\n\
-         | File | Say | When |\n|---|---|---|\n",
-    );
-    for l in &LINES {
-        let say = if l.leads_into_name {
-            format!("{} *(the exercise name follows)*", l.text)
-        } else {
-            l.text.to_string()
-        };
-        s.push_str(&format!("| `{}` | {} | {} |\n", l.key, say, l.when));
-    }
-    s.push_str(
-        "\n## Exercise names\n\n\
-         One folder per exercise, named exactly as below, with the name recording in it \
-         (`squats/name.mp3`). Record the names of every exercise you want coached; the classic \
-         circuit is the first twelve. Say the name on its own, ending as if a full stop \
-         follows: it plays after \"Next up:\" and \"First up:\", and before \"Go!\" when there \
-         is no rest.\n\n\
-         | File | Say | Exercise |\n|---|---|---|\n",
-    );
-    for ex in &LIBRARY {
-        let classic = if ex.id.is_classic() { " (classic)" } else { "" };
-        s.push_str(&format!(
-            "| `{}/{NAME}` | {}. | {}{classic} |\n",
-            ex.key, ex.spoken, ex.name
-        ));
-    }
-    s.push_str(
-        "\n## Lines for one exercise (optional)\n\n\
-         Any general line can also be recorded for a single exercise: put it in that exercise's \
-         folder under the same file name. `squats/halfway.mp3` might say \"You're halfway \
-         through your squats, hang in there!\" Exercise takes join the general takes of that \
-         line in the hat the coach draws from, so mix as many as you like.\n\n\
-         An exercise's own take of a line that leads into the name says the name itself: \
-         `squats/next-up.mp3` is \"Next up: squats!\" (the coach does not add the name after \
-         it). The lines most worth personalising:\n\n\
-         | File | For example |\n|---|---|\n\
-         | `<exercise>/next-up` | \"Next up, the plank. Hold strong!\" |\n\
-         | `<exercise>/first-up` | \"We're starting with jumping jacks!\" |\n\
-         | `<exercise>/go` | \"Squats, let's go!\" |\n\
-         | `<exercise>/halfway` | \"Halfway through your squats, hang in there.\" |\n\
-         | `<exercise>/ten-seconds` | \"Ten more seconds of plank, you've got this.\" |\n",
-    );
-    s
-}
-
-/// The recording script as CSV (`voices/SCRIPT.csv`): one row per file, for a recording
-/// checklist or a spreadsheet.
-pub fn script_csv() -> String {
-    fn field(s: &str) -> String {
-        format!("\"{}\"", s.replace('"', "\"\""))
-    }
-    let mut s = String::from("file,say,when,required\n");
-    for l in &LINES {
-        let say = if l.leads_into_name {
-            format!("{} (the exercise name follows)", l.text)
-        } else {
-            l.text.to_string()
-        };
-        s.push_str(&format!(
-            "{},{},{},yes\n",
-            field(l.key),
-            field(&say),
-            field(l.when)
-        ));
-    }
-    for ex in &LIBRARY {
-        let required = if ex.id.is_classic() { "yes" } else { "if used" };
-        s.push_str(&format!(
-            "{},{},{},{required}\n",
-            field(&format!("{}/{NAME}", ex.key)),
-            field(&format!("{}.", ex.spoken)),
-            field(&format!("The name of {}.", ex.name)),
-        ));
-    }
-    s
 }
 
 #[cfg(test)]
@@ -639,7 +618,7 @@ mod tests {
     fn a_general_lead_in_is_followed_by_the_name() {
         let p = pack(&["rest.mp3", "next-up.mp3", "squats/name.mp3"]);
         let urls = TakePicker::default()
-            .resolve(&p, &next_up_squats(), &mut cycle(&[0.0]))
+            .resolve(&p, &next_up_squats(), true, &mut cycle(&[0.0]))
             .expect("resolves");
         assert_eq!(
             urls,
@@ -655,7 +634,7 @@ mod tests {
     fn an_exercise_take_of_a_lead_in_says_the_name_itself() {
         let p = pack(&["rest.mp3", "squats/next-up.mp3"]);
         let urls = TakePicker::default()
-            .resolve(&p, &next_up_squats(), &mut cycle(&[0.0]))
+            .resolve(&p, &next_up_squats(), true, &mut cycle(&[0.0]))
             .expect("the exercise's own take covers the name");
         assert_eq!(
             urls,
@@ -668,7 +647,7 @@ mod tests {
         let p = pack(&["rest.mp3", "next-up.mp3"]);
         // No squats/name: the general "Next up:" cannot be finished.
         assert!(TakePicker::default()
-            .resolve(&p, &next_up_squats(), &mut cycle(&[0.0]))
+            .resolve(&p, &next_up_squats(), true, &mut cycle(&[0.0]))
             .is_none());
     }
 
@@ -684,7 +663,7 @@ mod tests {
         let mut random = cycle(&[0.0]);
         let mut played = Vec::new();
         for _ in 0..6 {
-            let urls = picker.resolve(&p, &u, &mut random).expect("resolves");
+            let urls = picker.resolve(&p, &u, true, &mut random).expect("resolves");
             played.push(urls[0].clone());
         }
         for pair in played.windows(2) {
@@ -693,6 +672,58 @@ mod tests {
         // General and exercise takes share one hat.
         assert!(played.iter().any(|u| u.contains("/squats/")));
         assert!(played.iter().any(|u| !u.contains("/squats/")));
+    }
+
+    #[test]
+    fn funny_takes_play_only_with_humor_on() {
+        let p = pack(&["halfway.mp3", "halfway.fun.mp3", "squats/halfway.fun-2.mp3"]);
+        assert!(is_funny("voices/sam/halfway.fun.mp3"));
+        assert!(is_funny("voices/sam/squats/halfway.fun-2.mp3"));
+        assert!(!is_funny("voices/sam/halfway.2.mp3"));
+        assert!(!is_funny("voices/sam/halfway.mp3"));
+        let u = Utterance::new(
+            "Halfway there.",
+            vec![Phrase::about("halfway", ExerciseId::Squats)],
+        );
+        let mut picker = TakePicker::default();
+        let mut random = cycle(&[0.0, 0.5, 0.99]);
+        for _ in 0..12 {
+            let urls = picker
+                .resolve(&p, &u, false, &mut random)
+                .expect("resolves");
+            assert_eq!(urls, ["voices/sam/halfway.mp3"]);
+        }
+        let mut heard_fun = false;
+        for _ in 0..12 {
+            let urls = picker.resolve(&p, &u, true, &mut random).expect("resolves");
+            heard_fun |= is_funny(&urls[0]);
+        }
+        assert!(heard_fun);
+        // Only funny takes and humour off: the device voice says it instead.
+        let only_fun = pack(&["halfway.fun.mp3"]);
+        assert!(TakePicker::default()
+            .resolve(&only_fun, &u, false, &mut cycle(&[0.0]))
+            .is_none());
+    }
+
+    #[test]
+    fn the_coach_switches_pick_a_matching_pack() {
+        let json = r#"{"packs":[
+            {"id":"sam","files":[]},
+            {"id":"laura","gender":"female","files":[]},
+            {"id":"alice","gender":"female","accent":"British","files":[]},
+            {"id":"liam","gender":"Male","files":[]}
+        ]}"#;
+        let packs = VoicePack::parse_index(json);
+        let pick = |g, a| pick_coach(&packs, g, a).map(|p| p.id.as_str());
+        assert_eq!(pick(Gender::Female, false), Some("laura"));
+        assert_eq!(pick(Gender::Female, true), Some("alice"));
+        assert_eq!(pick(Gender::Male, false), Some("liam"));
+        // No accented male yet: the male voice stands in.
+        assert_eq!(pick(Gender::Male, true), Some("liam"));
+        // An actor's pack (no gender) is never the built-in coach.
+        let actors = VoicePack::parse_index(r#"{"packs":[{"id":"sam","files":[]}]}"#);
+        assert!(pick_coach(&actors, Gender::Female, false).is_none());
     }
 
     #[test]
@@ -720,24 +751,6 @@ mod tests {
         assert_eq!(
             serde_json::from_str::<VoiceChoice>(&auto).expect("parses"),
             VoiceChoice::Automatic
-        );
-    }
-
-    #[test]
-    fn the_committed_script_matches_the_catalogue() {
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../web/public/voices");
-        let md = std::fs::read_to_string(dir.join("SCRIPT.md")).unwrap_or_default();
-        let csv = std::fs::read_to_string(dir.join("SCRIPT.csv")).unwrap_or_default();
-        let fix = "regenerate with `cargo run -p workout-core --example voice_script`";
-        assert_eq!(
-            md.replace("\r\n", "\n"),
-            script_markdown(),
-            "SCRIPT.md is stale: {fix}"
-        );
-        assert_eq!(
-            csv.replace("\r\n", "\n"),
-            script_csv(),
-            "SCRIPT.csv is stale: {fix}"
         );
     }
 }

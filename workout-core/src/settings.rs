@@ -8,7 +8,7 @@
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::exercises::{ExerciseId, CLASSIC};
-use crate::voice::VoiceChoice;
+use crate::voice::{Gender, VoiceChoice};
 
 /// Most exercises a routine holds.
 pub const MAX_ROUTINE: usize = 40;
@@ -32,6 +32,17 @@ pub struct Settings {
     pub voice: bool,
     /// Beeps on the countdown and at each start.
     pub beeps: bool,
+    /// The coach counts "three, two, one" (the beeps follow `beeps`).
+    pub say_countdown: bool,
+    /// The coach calls "Halfway there" ("Switch sides" is always said: you need it).
+    pub say_halfway: bool,
+    /// The coach calls "Ten seconds left" in exercises of 40 s or more.
+    pub say_ten_seconds: bool,
+    /// The coach cheers you on during each exercise and calls the last one.
+    pub encouragement: bool,
+    /// A voice pack may play its funny takes (files labelled `.fun`, e.g. `halfway.fun.mp3`).
+    /// Off by default until testers have heard the jokes.
+    pub humor: bool,
     /// Hold a screen wake lock while a workout runs.
     pub keep_awake: bool,
     pub work_secs: u32,
@@ -42,8 +53,13 @@ pub struct Settings {
     /// dropped on load.
     #[serde(deserialize_with = "known_exercises")]
     pub routine: Vec<ExerciseId>,
-    /// Who coaches: the browser's automatic voice, one of its voices, or a recorded voice pack.
+    /// Who coaches: the built-in coach (picked by the two settings below) or a voice pack by
+    /// name (an actor's).
     pub coach: VoiceChoice,
+    /// The built-in coach's gender.
+    pub coach_gender: Gender,
+    /// The built-in coach has an accent (British, Australian…) rather than an American voice.
+    pub coach_accent: bool,
 }
 
 /// Read a saved routine, skipping exercises this build does not know (a newer build's).
@@ -60,6 +76,11 @@ impl Default for Settings {
         Self {
             voice: true,
             beeps: true,
+            say_countdown: true,
+            say_halfway: true,
+            say_ten_seconds: true,
+            encouragement: true,
+            humor: false,
             keep_awake: true,
             work_secs: 30,
             rest_secs: 10,
@@ -67,6 +88,8 @@ impl Default for Settings {
             rounds: 1,
             routine: CLASSIC.to_vec(),
             coach: VoiceChoice::Automatic,
+            coach_gender: Gender::Female,
+            coach_accent: false,
         }
     }
 }
@@ -106,6 +129,8 @@ mod tests {
         let s = Settings::default();
         assert_eq!((s.work_secs, s.rest_secs, s.rounds), (30, 10, 1));
         assert!(s.voice && s.beeps);
+        // Jokes stay off until someone turns them on.
+        assert!(!s.humor);
     }
 
     #[test]
