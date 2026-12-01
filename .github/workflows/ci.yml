@@ -1,0 +1,41 @@
+# CI for 7-Minute Workout: fmt, clippy (-D warnings) and tests on Linux, plus clippy of the
+# browser shell on wasm32. Mirrors scripts/pre-commit-check.{sh,ps1}.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Sibling agg-gui checkout: Cargo.toml patches agg-gui to `../agg-gui/agg-gui` and the web
+      # shell is a path dependency there. agg-gui path-depends on agg-rust and tess2-rust.
+      - name: Clone agg-gui sibling
+        run: |
+          git clone --depth 1 https://github.com/larsbrubaker/agg-gui.git ../agg-gui
+          git clone --depth 1 https://github.com/larsbrubaker/agg-rust.git ../agg-rust
+          git clone --depth 1 https://github.com/larsbrubaker/tess2-rust.git ../tess2-rust
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+          targets: wasm32-unknown-unknown
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: cargo fmt --check
+        run: cargo fmt --package workout-core --package workout-web -- --check
+
+      - name: cargo clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: cargo clippy (wasm32)
+        run: cargo clippy -p workout-web --target wasm32-unknown-unknown -- -D warnings
+
+      - name: cargo test
+        run: cargo test --workspace

@@ -1,0 +1,537 @@
+//! A running workout: walks the [`Plan`] in real time and says what the coach should say and
+//! when to beep, as [`Cue`]s.
+//!
+//! The session owns no clock: [`Session::advance`] takes the seconds since the last call (the
+//! workout view passes frame deltas), so the whole timeline, cues included, is unit-tested by
+//! feeding it time. `state.rs` turns the cues into calls on the `Platform` (speech synthesis
+//! and Web Audio in the browser), honouring the voice and beep settings.
+//!
+//! What the coach says:
+//! - get ready: "Get ready. First up: jumping jacks."
+//! - each exercise start: a start beep and "Go!" (with the name when there was no rest
+//!   announcing it);
+//! - halfway: "Switch sides" for one-sided exercises, otherwise "Halfway there";
+//! - "Ten seconds left" in exercises of 40 s or more;
+//! - the last three seconds of every segment: a tick and "3", "2", "1";
+//! - each rest: a stop beep and "Rest. Next up: wall sit." ("Round one done…" between rounds);
+//! - the end: a fanfare and "Workout complete! Great job."
+
+use crate::exercises::Exercise;
+use crate::plan::{Plan, Segment, SegmentKind};
+
+/// A sound the shell plays.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Beep {
+    /// A countdown tick (3, 2, 1).
+    Tick,
+    /// An exercise starts.
+    Go,
+    /// An exercise ends; rest begins.
+    Stop,
+    /// The workout is done.
+    Fanfare,
+}
+
+/// One thing the coach does.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Cue {
+    /// Speak `text`; `interrupt` cuts off whatever is still being said (countdowns must land
+    /// on their second).
+    Say {
+        text: String,
+        interrupt: bool,
+    },
+    Beep(Beep),
+    /// Stop talking (pause).
+    Hush,
+}
+
+fn say(text: impl Into<String>, interrupt: bool) -> Cue {
+    Cue::Say {
+        text: text.into(),
+        interrupt,
+    }
+}
+
+/// Spoken form of a small number.
+pub fn number_word(n: u32) -> &'static str {
+    const WORDS: [&str; 11] = [
+        "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
+    ];
+    WORDS.get(n as usize).copied().unwrap_or("many")
+}
+
+/// See the module docs.
+#[derive(Clone, Debug)]
+pub struct Session {
+    plan: Plan,
+    seg: usize,
+    elapsed: f64,
+    paused: bool,
+    finished: bool,
+    /// Per segment: an exercise that ran to its end.
+    completed: Vec<bool>,
+    active_secs: f64,
+    total_secs: f64,
+}
+
+impl Session {
+    /// A session at the start of `plan`, with the cues of its first segment.
+    pub fn start(plan: Plan) -> (Self, Vec<Cue>) {
+        let completed = vec![false; plan.segments.len()];
+        let session = Self {
+            plan,
+            seg: 0,
+            elapsed: 0.0,
+            paused: false,
+            finished: false,
+            completed,
+            active_secs: 0.0,
+            total_secs: 0.0,
+        };
+        let cues = session.enter_cues(false);
+        (session, cues)
+    }
+
+    pub fn plan(&self) -> &Plan {
+        &self.plan
+    }
+    pub fn segment_index(&self) -> usize {
+        self.seg
+    }
+    pub fn segment(&self) -> &Segment {
+        &self.plan.segments[self.seg]
+    }
+    /// The exercise on screen: the current one, or the one coming up.
+    pub fn featured(&self) -> &'static Exercise {
+        self.segment().featured()
+    }
+    pub fn is_paused(&self) -> bool {
+        self.paused
+    }
+    pub fn is_finished(&self) -> bool {
+        self.finished
+    }
+    /// Seconds into the current segment.
+    pub fn elapsed(&self) -> f64 {
+        self.elapsed
+    }
+    /// Seconds left in the current segment.
+    pub fn remaining(&self) -> f64 {
+        (self.segment().duration - self.elapsed).max(0.0)
+    }
+    /// 0..1 through the current segment.
+    pub fn fraction(&self) -> f64 {
+        let d = self.segment().duration;
+        if d > 0.0 {
+            (self.elapsed / d).clamp(0.0, 1.0)
+        } else {
+            1.0
+        }
+    }
+    /// Seconds left in the whole workout.
+    pub fn total_remaining(&self) -> f64 {
+        self.plan.total_secs() - self.plan.start_of(self.seg) - self.elapsed
+    }
+    /// 0..1 through the whole workout.
+    pub fn overall_fraction(&self) -> f64 {
+        let total = self.plan.total_secs();
+        if total > 0.0 {
+            ((self.plan.start_of(self.seg) + self.elapsed) / total).clamp(0.0, 1.0)
+        } else {
+            1.0
+        }
+    }
+    /// 1-based number of the exercise on screen among all of the workout's exercises.
+    pub fn exercise_number(&self) -> usize {
+        self.plan.exercises_before(self.seg) + 1
+    }
+    /// Exercises run to their end.
+    pub fn exercises_done(&self) -> usize {
+        self.completed.iter().filter(|&&c| c).count()
+    }
+    /// Whether segment `i` was an exercise that ran to its end.
+    pub fn segment_completed(&self, i: usize) -> bool {
+        self.completed.get(i).copied().unwrap_or(false)
+    }
+    /// Seconds spent in exercise segments.
+    pub fn active_secs(&self) -> f64 {
+        self.active_secs
+    }
+    /// Seconds the session has run (pauses excluded).
+    pub fn total_secs(&self) -> f64 {
+        self.total_secs
+    }
+
+    /// Pause or resume.
+    pub fn toggle_pause(&mut self) -> Vec<Cue> {
+        if self.finished {
+            return Vec::new();
+        }
+        self.paused = !self.paused;
+        if self.paused {
+            vec![Cue::Hush]
+        } else {
+            vec![say("Resume", true)]
+        }
+    }
+
+    /// Pause (no-op when already paused or finished). Returns whether it paused.
+    pub fn pause(&mut self) -> bool {
+        if self.paused || self.finished {
+            return false;
+        }
+        self.paused = true;
+        true
+    }
+
+    /// Move the clock on by `dt` seconds, crossing into later segments as needed.
+    pub fn advance(&mut self, mut dt: f64) -> Vec<Cue> {
+        let mut cues = Vec::new();
+        if self.paused || self.finished || !dt.is_finite() {
+            return cues;
+        }
+        // Below this a leftover is rounding noise (adding it to `elapsed` could change nothing
+        // and loop forever).
+        const EPSILON: f64 = 1e-9;
+        while dt > EPSILON && !self.finished {
+            let duration = self.segment().duration;
+            let e0 = self.elapsed;
+            let step = (duration - e0).max(0.0).min(dt);
+            let e1 = if step < dt { duration } else { e0 + step };
+            self.threshold_cues(e0, e1, &mut cues);
+            if self.segment().is_exercise() {
+                self.active_secs += step;
+            }
+            self.total_secs += step;
+            self.elapsed = e1;
+            dt -= step;
+            if self.elapsed >= duration - EPSILON {
+                if self.segment().is_exercise() {
+                    self.completed[self.seg] = true;
+                }
+                self.next_segment(&mut cues);
+            }
+        }
+        cues
+    }
+
+    /// Skip to the start of the next exercise (passing any rest); past the last one, finish.
+    pub fn skip_next(&mut self) -> Vec<Cue> {
+        let mut cues = Vec::new();
+        if self.finished {
+            return cues;
+        }
+        let next =
+            (self.seg + 1..self.plan.segments.len()).find(|&i| self.plan.segments[i].is_exercise());
+        match next {
+            Some(i) => {
+                self.seg = i;
+                self.elapsed = 0.0;
+                cues.extend(self.enter_cues(true));
+            }
+            None => self.finish(&mut cues),
+        }
+        cues
+    }
+
+    /// Restart the current exercise, or (in its first seconds, or while resting) go back to the
+    /// previous one.
+    pub fn skip_back(&mut self) -> Vec<Cue> {
+        if self.finished {
+            return Vec::new();
+        }
+        let restart_current = self.segment().is_exercise() && self.elapsed > 3.0;
+        if !restart_current {
+            let prev = (0..self.seg)
+                .rev()
+                .find(|&i| self.plan.segments[i].is_exercise());
+            if let Some(i) = prev {
+                self.seg = i;
+                self.completed[i] = false;
+            }
+        }
+        self.elapsed = 0.0;
+        self.enter_cues(true)
+    }
+
+    fn next_segment(&mut self, cues: &mut Vec<Cue>) {
+        if self.seg + 1 >= self.plan.segments.len() {
+            self.finish(cues);
+        } else {
+            self.seg += 1;
+            self.elapsed = 0.0;
+            let after_rest = self.seg > 0 && !self.plan.segments[self.seg - 1].is_exercise();
+            cues.extend(self.enter_cues(!after_rest));
+        }
+    }
+
+    fn finish(&mut self, cues: &mut Vec<Cue>) {
+        self.finished = true;
+        self.elapsed = self.segment().duration;
+        cues.push(Cue::Beep(Beep::Fanfare));
+        cues.push(say("Workout complete! Great job.", true));
+    }
+
+    /// The cues for entering the current segment. `name_exercise` makes an exercise start say
+    /// the exercise's name (no rest announced it).
+    fn enter_cues(&self, name_exercise: bool) -> Vec<Cue> {
+        let segment = self.segment();
+        let ex = segment.featured();
+        match segment.kind {
+            SegmentKind::GetReady { .. } => {
+                let text = if self.plan.rounds > 1 {
+                    format!(
+                        "Get ready for {} rounds. First up: {}.",
+                        number_word(self.plan.rounds),
+                        ex.spoken
+                    )
+                } else {
+                    format!("Get ready. First up: {}.", ex.spoken)
+                };
+                vec![say(text, true)]
+            }
+            SegmentKind::Exercise { .. } => {
+                let text = if name_exercise {
+                    format!("{}. Go!", ex.spoken)
+                } else {
+                    "Go!".to_string()
+                };
+                vec![Cue::Beep(Beep::Go), say(text, true)]
+            }
+            SegmentKind::Rest {
+                round_break, round, ..
+            } => {
+                let text = if round_break {
+                    format!(
+                        "Round {} done! Take a minute. Next up: {}.",
+                        number_word(round),
+                        ex.spoken
+                    )
+                } else {
+                    format!("Rest. Next up: {}.", ex.spoken)
+                };
+                vec![Cue::Beep(Beep::Stop), say(text, true)]
+            }
+        }
+    }
+
+    /// Cues for the marks crossed going from `e0` to `e1` seconds into the current segment.
+    fn threshold_cues(&self, e0: f64, e1: f64, cues: &mut Vec<Cue>) {
+        let segment = self.segment();
+        let d = segment.duration;
+        let crossed = |t: f64| e0 < t && t <= e1;
+        if segment.is_exercise() {
+            let ex = segment.featured();
+            if d >= 10.0 && crossed(d / 2.0) {
+                match ex.halfway_call {
+                    Some(call) => {
+                        cues.push(Cue::Beep(Beep::Tick));
+                        cues.push(say(call, true));
+                    }
+                    None if d >= 20.0 => cues.push(say("Halfway there", false)),
+                    None => {}
+                }
+            }
+            if d >= 40.0 && crossed(d - 10.0) {
+                cues.push(say("Ten seconds left", false));
+            }
+        }
+        for k in [3u32, 2, 1] {
+            let t = d - f64::from(k);
+            if t >= 1.0 && crossed(t) {
+                cues.push(Cue::Beep(Beep::Tick));
+                cues.push(say(number_word(k), true));
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::settings::Settings;
+
+    fn classic() -> (Session, Vec<Cue>) {
+        Session::start(Plan::from_settings(&Settings::default()))
+    }
+
+    fn spoken(cues: &[Cue]) -> Vec<String> {
+        cues.iter()
+            .filter_map(|c| match c {
+                Cue::Say { text, .. } => Some(text.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Run the session in 1/60 s frames for `secs` seconds, collecting every cue.
+    fn run(session: &mut Session, secs: f64) -> Vec<Cue> {
+        let mut cues = Vec::new();
+        let frames = (secs * 60.0).round() as usize;
+        for _ in 0..frames {
+            cues.extend(session.advance(1.0 / 60.0));
+        }
+        cues
+    }
+
+    #[test]
+    fn start_announces_the_first_exercise() {
+        let (s, cues) = classic();
+        assert_eq!(spoken(&cues), ["Get ready. First up: Jumping jacks."]);
+        assert_eq!(s.remaining(), 10.0);
+        assert_eq!(s.exercise_number(), 1);
+    }
+
+    #[test]
+    fn the_get_ready_counts_down_then_says_go() {
+        let (mut s, _) = classic();
+        let cues = run(&mut s, 10.5);
+        assert_eq!(spoken(&cues), ["three", "two", "one", "Go!"]);
+        assert!(cues.contains(&Cue::Beep(Beep::Go)));
+        assert!(s.segment().is_exercise());
+    }
+
+    #[test]
+    fn an_exercise_calls_halfway_and_rest_names_the_next() {
+        let (mut s, _) = classic();
+        run(&mut s, 10.5);
+        let cues = run(&mut s, 30.0);
+        assert_eq!(
+            spoken(&cues),
+            [
+                "Halfway there",
+                "three",
+                "two",
+                "one",
+                "Rest. Next up: Wall sit."
+            ]
+        );
+        assert!(cues.contains(&Cue::Beep(Beep::Stop)));
+        assert_eq!(s.exercises_done(), 1);
+    }
+
+    #[test]
+    fn the_side_plank_says_switch_sides() {
+        let (mut s, _) = classic();
+        // Everything up to the side plank, plus 16 s into it.
+        let to_side_plank = s.plan().start_of(s.plan().segments.len() - 1);
+        run(&mut s, to_side_plank + 0.5);
+        assert_eq!(s.featured().name, "Side Plank");
+        let cues = run(&mut s, 16.0);
+        assert_eq!(spoken(&cues), ["Switch sides"]);
+    }
+
+    #[test]
+    fn a_full_workout_completes_every_exercise_on_time() {
+        let (mut s, _) = classic();
+        let cues = run(&mut s, 480.0 + 1.0);
+        assert!(s.is_finished());
+        assert_eq!(s.exercises_done(), 12);
+        assert!((s.active_secs() - 360.0).abs() < 1e-6);
+        assert!((s.total_secs() - 480.0).abs() < 1e-6);
+        assert_eq!(
+            spoken(&cues).last().map(String::as_str),
+            Some("Workout complete! Great job.")
+        );
+        assert!(cues.contains(&Cue::Beep(Beep::Fanfare)));
+        // Every exercise was announced by name.
+        let all = spoken(&cues).join(" | ");
+        for ex in crate::exercises::EXERCISES.iter().skip(1) {
+            assert!(all.contains(ex.spoken), "never announced {}", ex.spoken);
+        }
+    }
+
+    #[test]
+    fn a_big_time_step_crosses_several_segments() {
+        let (mut s, _) = classic();
+        let cues = s.advance(10.0 + 30.0 + 10.0 + 1.0);
+        assert_eq!(s.featured().name, "Wall Sit");
+        assert!(s.segment().is_exercise());
+        assert!((s.elapsed() - 1.0).abs() < 1e-9);
+        assert!(spoken(&cues).contains(&"Rest. Next up: Wall sit.".to_string()));
+    }
+
+    #[test]
+    fn rounding_leftovers_do_not_hang_the_clock() {
+        // Frame deltas that do not sum exactly to a segment's length once left a remainder too
+        // small to move `elapsed`, and `advance` looped forever.
+        let (mut s, _) = classic();
+        for _ in 0..1000 {
+            s.advance(0.1 + 1e-17);
+            s.advance(1e-17);
+        }
+        assert!(s.total_secs() > 99.0);
+    }
+
+    #[test]
+    fn pause_stops_the_clock() {
+        let (mut s, _) = classic();
+        assert_eq!(s.toggle_pause(), vec![Cue::Hush]);
+        assert!(s.advance(5.0).is_empty());
+        assert_eq!(s.elapsed(), 0.0);
+        assert_eq!(spoken(&s.toggle_pause()), ["Resume"]);
+        s.advance(2.0);
+        assert_eq!(s.elapsed(), 2.0);
+    }
+
+    #[test]
+    fn skipping_moves_between_exercises() {
+        let (mut s, _) = classic();
+        let cues = s.skip_next();
+        assert_eq!(spoken(&cues), ["Jumping jacks. Go!"]);
+        let cues = s.skip_next();
+        assert_eq!(spoken(&cues), ["Wall sit. Go!"]);
+        assert_eq!(s.exercises_done(), 0, "skipped exercises are not done");
+        s.advance(5.0);
+        s.skip_back();
+        assert_eq!(s.featured().name, "Wall Sit");
+        assert_eq!(s.elapsed(), 0.0);
+        s.skip_back();
+        assert_eq!(s.featured().name, "Jumping Jacks");
+    }
+
+    #[test]
+    fn skipping_past_the_last_exercise_finishes() {
+        let (mut s, _) = classic();
+        for _ in 0..12 {
+            s.skip_next();
+        }
+        assert!(!s.is_finished());
+        let cues = s.skip_next();
+        assert!(s.is_finished());
+        assert!(cues.contains(&Cue::Beep(Beep::Fanfare)));
+    }
+
+    #[test]
+    fn no_rest_names_each_exercise_as_it_starts() {
+        let settings = Settings {
+            rest_secs: 0,
+            ..Settings::default()
+        };
+        let (mut s, _) = Session::start(Plan::from_settings(&settings));
+        run(&mut s, 10.5);
+        let cues = run(&mut s, 30.0);
+        assert_eq!(
+            spoken(&cues).last().map(String::as_str),
+            Some("Wall sit. Go!")
+        );
+    }
+
+    #[test]
+    fn rounds_are_announced() {
+        let settings = Settings {
+            rounds: 2,
+            ..Settings::default()
+        };
+        let (mut s, cues) = Session::start(Plan::from_settings(&settings));
+        assert_eq!(
+            spoken(&cues),
+            ["Get ready for two rounds. First up: Jumping jacks."]
+        );
+        let to_break = s.plan().start_of(24) + 0.5;
+        let cues = run(&mut s, to_break);
+        assert!(spoken(&cues)
+            .contains(&"Round one done! Take a minute. Next up: Jumping jacks.".to_string()));
+    }
+}

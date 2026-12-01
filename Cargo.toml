@@ -1,0 +1,58 @@
+# 7-Minute Workout workspace: a browser workout timer built on agg-gui (see CLAUDE.md).
+#
+# - workout-core (rlib)   everything testable: exercises, the timed plan, the session runner and
+#                         its voice cues, history and stats, the figure animations and widgets.
+# - workout-web  (cdylib) the browser shell (agg-gui-web-shell): speech, beeps, wake lock,
+#                         localStorage and the local clock.
+#
+# The app is browser-only. workout-web is a member (so clippy/fmt cover it) but not a default
+# member: it only does something on wasm32, and `cargo test` should run the core's tests.
+[workspace]
+resolver = "2"
+members = ["workout-core", "workout-web"]
+default-members = ["workout-core"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+# wgpu 29 (under agg-gui-web-shell) needs 1.87; agg-rust (a path dependency of agg-gui) needs 1.88.
+rust-version = "1.88"
+authors = ["Lars Brubaker <larsbrubaker@matterhackers.com>"]
+license = "MIT"
+repository = "https://github.com/larsbrubaker/7-minute-workout"
+homepage = "https://larsbrubaker.github.io/7-minute-workout/"
+readme = "README.md"
+keywords = ["workout", "fitness", "timer", "wasm", "agg-gui"]
+categories = ["gui", "wasm"]
+
+[workspace.dependencies]
+agg-gui = "0.7"
+# Turn-key browser shell, a path dependency on the sibling agg-gui checkout (CI clones it there).
+agg-gui-web-shell = { path = "../agg-gui/agg-gui-web-shell" }
+# `Instant` that works on wasm32 (std's panics there); a re-export of std natively.
+web-time = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+# ---------------------------------------------------------------------------
+# Local development override — see CLAUDE.md "agg-gui is a path dependency".
+# The rust-apps superproject lays out agg-gui as a sibling; CI clones it the same way.
+# ---------------------------------------------------------------------------
+[patch.crates-io]
+agg-gui = { path = "../agg-gui/agg-gui" }
+
+# Debug-build optimization. agg-gui's generic rendering code is monomorphized into the calling
+# crate, so workspace members need opt-level 1 as well as the dependency override.
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+
+[profile.release.package."*"]
+opt-level = 3

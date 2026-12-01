@@ -1,0 +1,25 @@
+# workout-core: the target-agnostic heart of 7-Minute Workout. Everything testable lives here
+# (exercises, plan, session and voice cues, history, figure animation, widgets). No browser
+# code: the web shell implements the `Platform` trait.
+[package]
+name = "workout-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+description = "Target-agnostic core of 7-Minute Workout: plan, timer, voice cues, history, figures and UI."
+
+[dependencies]
+agg-gui = { workspace = true }
+web-time = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[lib]
+crate-type = ["rlib"]

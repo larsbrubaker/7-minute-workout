@@ -1,0 +1,26 @@
+# workout-web: the browser shell (wasm cdylib). agg-gui-web-shell owns the canvas, the GPU
+# surface, the frame loop and DOM input; this crate supplies the browser services the core asks
+# for through `Platform` (speech synthesis, Web Audio beeps, the screen wake lock, localStorage,
+# the local clock) and boots the app. Natively it compiles to an empty rlib so
+# `cargo build --workspace` stays green.
+[package]
+name = "workout-web"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+description = "WebAssembly (browser) shell for 7-Minute Workout."
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+workout-core = { path = "../workout-core" }
+agg-gui-web-shell = { workspace = true }
+wasm-bindgen = "0.2"
