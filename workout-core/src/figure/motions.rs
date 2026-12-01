@@ -108,6 +108,13 @@ fn ik(x: f64, y: f64, bend: f64) -> Limb {
     Limb::Ik { x, y, bend }
 }
 
+/// The front view's left limb mirroring a right limb at (`upper`, `lower`): 180° − θ, written
+/// so a blend between two mirrored poses sweeps the same way on both sides. (Writing -102° as
+/// 258° or 190° as -170° would make the blend swing the arm across the body instead.)
+fn mirror_fk(upper: f64, lower: f64) -> Limb {
+    fk(180.0 - upper, 180.0 - lower)
+}
+
 fn key(pose: Pose, hold: f64, travel: f64) -> Key {
     Key { pose, hold, travel }
 }
@@ -151,7 +158,7 @@ fn jumping_jacks() -> Motion {
         torso: 90.0,
         head: 0.0,
         near_arm: fk(-78.0, -84.0),
-        far_arm: fk(-102.0, -96.0),
+        far_arm: mirror_fk(-78.0, -84.0),
         near_leg: ik(0.09, F, 1.0),
         far_leg: ik(-0.09, F, -1.0),
         near_foot: Some(-10.0),
@@ -160,7 +167,7 @@ fn jumping_jacks() -> Motion {
     let open = Pose {
         hip: V2::new(0.0, 0.84),
         near_arm: fk(42.0, 72.0),
-        far_arm: fk(138.0, 108.0),
+        far_arm: mirror_fk(42.0, 72.0),
         near_leg: ik(0.34, F, 1.0),
         far_leg: ik(-0.34, F, -1.0),
         ..closed
@@ -168,7 +175,7 @@ fn jumping_jacks() -> Motion {
     let air = Pose {
         hip: V2::new(0.0, 0.95),
         near_arm: fk(-10.0, 10.0),
-        far_arm: fk(190.0, 170.0),
+        far_arm: mirror_fk(-10.0, 10.0),
         near_leg: fk(-80.0, -84.0),
         far_leg: fk(-100.0, -96.0),
         ..closed
@@ -277,7 +284,9 @@ fn step_ups() -> Motion {
     let top = SEAT_Y + F;
     let mid = (STEP_CHAIR.0 + STEP_CHAIR.1) / 2.0;
     let base = stand(-0.18);
-    let one_up = Pose {
+    // The right (near) leg leads: its foot on the seat, the left still on the floor, arms
+    // swinging opposite.
+    let near_up = Pose {
         hip: V2::new(-0.02, 0.86),
         torso: 80.0,
         head: -4.0,
@@ -287,6 +296,16 @@ fn step_ups() -> Motion {
         far_leg: ik(-0.16, F + 0.045, 1.0),
         near_foot: Some(0.0),
         far_foot: Some(-20.0),
+    };
+    // The next rep the left (far) leg leads.
+    let far_up = Pose {
+        near_arm: fk(-50.0, 0.0),
+        far_arm: fk(-140.0, -100.0),
+        near_leg: ik(-0.16, F + 0.045, 1.0),
+        far_leg: ik(mid - 0.06, top, 1.0),
+        near_foot: Some(-20.0),
+        far_foot: Some(0.0),
+        ..near_up
     };
     let on_top = Pose {
         hip: V2::new(mid, SEAT_Y + 0.875),
@@ -301,10 +320,16 @@ fn step_ups() -> Motion {
     };
     Motion {
         keys: vec![
+            // Up and down leading with the right leg…
             key(base, 0.15, 0.45),
-            key(one_up, 0.0, 0.45),
+            key(near_up, 0.0, 0.45),
             key(on_top, 0.25, 0.45),
-            key(one_up, 0.0, 0.45),
+            key(near_up, 0.0, 0.45),
+            // …then with the left.
+            key(base, 0.15, 0.45),
+            key(far_up, 0.0, 0.45),
+            key(on_top, 0.25, 0.45),
+            key(far_up, 0.0, 0.45),
         ],
         view: View::Side,
         hero: 1,
@@ -532,6 +557,70 @@ mod tests {
                 assert!(low > -0.035, "{} dips {low:.3} below the floor", ex.name);
             }
         }
+    }
+
+    #[test]
+    fn front_view_arms_stay_on_their_own_side() {
+        // Seen from the front, the figure's right arm (near, screen right) and left arm (far)
+        // never swing across the body. The jumping jack's left arm once did, because its
+        // angles were written the long way round the circle (-102 to 190 degrees).
+        for ex in &EXERCISES {
+            let m = motion(ex.id);
+            if m.view != View::Front {
+                continue;
+            }
+            for (i, s) in m.samples(96).iter().enumerate() {
+                // Only upright poses: a side plank's support arm reaches under the body.
+                if (s.neck.minus(s.hip).angle() - 90.0).abs() > 20.0 {
+                    continue;
+                }
+                let x = s.shoulder.x;
+                for p in [s.near.elbow, s.near.hand] {
+                    assert!(
+                        p.x >= x - 0.03,
+                        "{}: right arm crosses at sample {i}",
+                        ex.name
+                    );
+                }
+                for p in [s.far.elbow, s.far.hand] {
+                    assert!(
+                        p.x <= x + 0.03,
+                        "{}: left arm crosses at sample {i}",
+                        ex.name
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn jumping_jack_arms_move_together() {
+        let m = motion(ExerciseId::JumpingJacks);
+        for (i, s) in m.samples(96).iter().enumerate() {
+            let dy = (s.near.hand.y - s.far.hand.y).abs();
+            assert!(dy < 0.06, "hands {dy:.2} apart in height at sample {i}");
+            let spread = (s.near.hand.x - s.shoulder.x) + (s.far.hand.x - s.shoulder.x);
+            assert!(
+                spread.abs() < 0.06,
+                "arms lopsided by {spread:.2} at sample {i}"
+            );
+        }
+    }
+
+    #[test]
+    fn step_ups_alternate_the_lead_leg() {
+        let m = motion(ExerciseId::StepUps);
+        let on_seat = |y: f64| (y - (SEAT_Y + F)).abs() < 0.01;
+        let on_floor = |y: f64| y < 0.12;
+        let samples = m.samples(120);
+        let near_leads = samples
+            .iter()
+            .any(|s| on_seat(s.near.ankle.y) && on_floor(s.far.ankle.y));
+        let far_leads = samples
+            .iter()
+            .any(|s| on_seat(s.far.ankle.y) && on_floor(s.near.ankle.y));
+        assert!(near_leads, "the right leg never leads");
+        assert!(far_leads, "the left leg never leads");
     }
 
     #[test]

@@ -91,10 +91,10 @@ pub const EXERCISES: [Exercise; 12] = [
         id: ExerciseId::StepUps,
         name: "Step-ups onto Chair",
         spoken: "Step ups onto a chair",
-        cue: "Step up and stand tall on the chair, then step down.",
+        cue: "Step up and stand tall on the chair, then step down. Alternate legs.",
         focus: "Total body",
         prop: Prop::Chair,
-        halfway_call: Some("Switch your lead leg"),
+        halfway_call: None,
     },
     Exercise {
         id: ExerciseId::Squats,
@@ -184,8 +184,12 @@ mod tests {
     }
 
     #[test]
-    fn the_side_plank_calls_a_side_switch() {
+    fn only_the_side_plank_calls_a_side_switch() {
         assert_eq!(exercise(11).halfway_call, Some("Switch sides"));
+        // Step-ups alternate legs every rep, so they get a plain "Halfway there".
+        for ex in &EXERCISES[..11] {
+            assert_eq!(ex.halfway_call, None, "{}", ex.name);
+        }
         assert_eq!(exercise(12).id, ExerciseId::JumpingJacks);
     }
 }

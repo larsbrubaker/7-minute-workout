@@ -1,42 +1,78 @@
-//! Renders every exercise's keyframes into one PNG contact sheet (`figure_sheet.png`, or the
-//! path given as the first argument), for checking the poses by eye.
+//! Renders the exercise figures into a PNG contact sheet, for checking the animation by eye.
+//!
+//! - `figure_sheet OUT.png` — every exercise's keyframes, one row each.
+//! - `figure_sheet OUT.png NAME` — one loop of the exercise whose name contains `NAME`
+//!   (case-insensitive), sampled at evenly spaced times, so the in-betweens the blending makes
+//!   are visible too (read left to right, top to bottom).
 
 use agg_gui::{Framebuffer, GfxCtx, Rect};
-use workout_core::exercises::EXERCISES;
-use workout_core::figure::{motion, paint_scene};
+use workout_core::exercises::{Exercise, EXERCISES};
+use workout_core::figure::{motion, paint_scene, Skeleton};
 use workout_core::theme;
 
-fn main() {
-    let out = std::env::args()
-        .nth(1)
-        .unwrap_or_else(|| "figure_sheet.png".to_string());
-    let cell = 220.0;
-    let cols = 4usize;
-    let rows = EXERCISES.len();
-    let (w, h) = ((cell * cols as f64) as u32, (cell * rows as f64) as u32);
+const CELL: f64 = 220.0;
+
+/// Paint `cells` (exercise, skeleton) in a grid of `cols` columns.
+fn sheet(cells: &[(&Exercise, Skeleton)], cols: usize) -> (Vec<u8>, u32, u32) {
+    let rows = cells.len().div_ceil(cols);
+    let (w, h) = ((CELL * cols as f64) as u32, (CELL * rows as f64) as u32);
     let mut fb = Framebuffer::new(w, h);
     {
         let mut ctx = GfxCtx::new(&mut fb);
         ctx.clear(theme::BG);
-        for (row, ex) in EXERCISES.iter().enumerate() {
+        let style = theme::figure_style(theme::WORK);
+        for (i, (ex, skeleton)) in cells.iter().enumerate() {
+            let (col, row) = (i % cols, i / cols);
+            let x = col as f64 * CELL;
+            // Y-up: row 0 at the top.
+            let y = f64::from(h) - (row as f64 + 1.0) * CELL;
+            let r = Rect::new(x + 4.0, y + 4.0, CELL - 8.0, CELL - 8.0);
+            ctx.set_fill_color(theme::CARD);
+            ctx.begin_path();
+            ctx.rounded_rect(r.x, r.y, r.width, r.height, 10.0);
+            ctx.fill();
             let m = motion(ex.id);
-            let style = theme::figure_style(theme::WORK);
-            for (col, key) in m.keys.iter().take(cols).enumerate() {
-                let x = col as f64 * cell;
-                // Y-up: row 0 at the top.
-                let y = h as f64 - (row as f64 + 1.0) * cell;
-                let r = Rect::new(x + 4.0, y + 4.0, cell - 8.0, cell - 8.0);
-                ctx.set_fill_color(theme::CARD);
-                ctx.begin_path();
-                ctx.rounded_rect(r.x, r.y, r.width, r.height, 10.0);
-                ctx.fill();
-                let s = key.pose.solve();
-                paint_scene(&mut ctx, r, ex, &m, &s, &style, false, 400.0);
-            }
+            paint_scene(&mut ctx, r, ex, &m, skeleton, &style, false, 400.0);
         }
     }
-    let png =
-        agg_gui::encode_png_rgba_at_density(&fb.pixels_flipped(), w, h, 1).expect("png encodes");
+    (fb.pixels_flipped(), w, h)
+}
+
+fn main() {
+    let mut args = std::env::args().skip(1);
+    let out = args
+        .next()
+        .unwrap_or_else(|| "figure_sheet.png".to_string());
+    let (pixels, w, h) = match args.next() {
+        Some(name) => {
+            let needle = name.to_lowercase();
+            let ex = EXERCISES
+                .iter()
+                .find(|e| e.name.to_lowercase().contains(&needle))
+                .unwrap_or_else(|| panic!("no exercise matches {name:?}"));
+            let m = motion(ex.id);
+            let frames = 24;
+            let cells: Vec<_> = (0..frames)
+                .map(|i| (ex, m.sample(m.period() * f64::from(i) / f64::from(frames))))
+                .collect();
+            sheet(&cells, 8)
+        }
+        None => {
+            let mut cells = Vec::new();
+            for ex in &EXERCISES {
+                let m = motion(ex.id);
+                for col in 0..4 {
+                    // Blank cells pad rows of exercises with fewer than four keys.
+                    match m.keys.get(col) {
+                        Some(key) => cells.push((ex, key.pose.solve())),
+                        None => cells.push((ex, Skeleton::default())),
+                    }
+                }
+            }
+            sheet(&cells, 4)
+        }
+    };
+    let png = agg_gui::encode_png_rgba_at_density(&pixels, w, h, 1).expect("png encodes");
     std::fs::write(&out, png).expect("png written");
     println!("wrote {out}");
 }
