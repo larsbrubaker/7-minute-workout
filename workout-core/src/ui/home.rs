@@ -11,7 +11,6 @@ use agg_gui::{
 
 use crate::date::WEEKDAY_LETTERS;
 use crate::exercises::{Exercise, ExerciseId};
-use crate::figure::{motion, paint_scene, Motion};
 use crate::fonts::{fa, Fonts};
 use crate::plan::format_clock;
 use crate::state::AppState;
@@ -187,7 +186,8 @@ impl Widget for HomeHeader {
     }
 }
 
-/// One exercise of the routine: picture, number, name, focus and cue.
+/// One exercise of the routine: picture (playing its motion while the pointer is over the
+/// row), number, name, focus and cue.
 pub struct ExerciseRow {
     bounds: Rect,
     children: Vec<Box<dyn Widget>>,
@@ -195,7 +195,7 @@ pub struct ExerciseRow {
     fonts: Fonts,
     index: usize,
     exercise: Exercise,
-    motion: Motion,
+    thumb: super::thumb::Thumb,
 }
 
 impl ExerciseRow {
@@ -211,7 +211,7 @@ impl ExerciseRow {
             fonts,
             index,
             exercise,
-            motion: motion(exercise.id),
+            thumb: super::thumb::Thumb::new(id),
         }
     }
 }
@@ -228,19 +228,7 @@ impl Widget for ExerciseRow {
         fill_round_rect(ctx, Rect::new(0.0, 0.0, w, h), 16.0, theme::CARD);
         let pic_w = if w < 420.0 { 92.0 } else { 112.0 };
         let pic = Rect::new(8.0, 8.0, pic_w, h - 16.0);
-        fill_round_rect(ctx, pic, 12.0, theme::CARD_HI);
-        let style = theme::figure_style(theme::WORK);
-        let skeleton = self.motion.hero_skeleton();
-        paint_scene(
-            ctx,
-            pic,
-            &self.exercise,
-            &self.motion,
-            &skeleton,
-            &style,
-            false,
-            120.0,
-        );
+        self.thumb.paint(ctx, pic, 120.0);
 
         let tx = pic.x + pic.width + 14.0;
         let num = format!("{}", self.index + 1);
@@ -281,7 +269,12 @@ impl Widget for ExerciseRow {
         }
     }
 
-    fn on_event(&mut self, _event: &Event) -> EventResult {
+    fn on_event(&mut self, event: &Event) -> EventResult {
+        if let Event::MouseMove { pos } = event {
+            let (w, h) = (self.bounds.width, self.bounds.height);
+            let over = pos.x >= 0.0 && pos.x <= w && pos.y >= 0.0 && pos.y <= h;
+            self.thumb.set_playing(over);
+        }
         EventResult::Ignored
     }
 }

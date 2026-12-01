@@ -16,7 +16,7 @@
 mod coach;
 mod routine;
 
-pub use routine::{Pick, SettingsTab};
+pub use routine::{SettingsTab, UNDO_DEPTH};
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -73,8 +73,10 @@ struct Inner {
     can_save: bool,
     load_error: Option<String>,
     settings_tab: SettingsTab,
-    /// The exercise picker is open (Settings ▸ Routine), for this slot.
-    picking: Option<Pick>,
+    /// The Add menu under the routine is open (Settings ▸ Routine).
+    add_menu_open: bool,
+    /// Routines before each edit, newest last (Undo; this visit only).
+    routine_undo: Vec<Vec<crate::exercises::ExerciseId>>,
     /// Recorded voices found in the voices folder (`None` until the index has loaded).
     voice_packs: Option<Vec<VoicePack>>,
     /// The browser's speech-synthesis voices.
@@ -116,7 +118,8 @@ impl AppState {
             can_save,
             load_error,
             settings_tab: SettingsTab::Routine,
-            picking: None,
+            add_menu_open: false,
+            routine_undo: Vec::new(),
             voice_packs: None,
             system_voices: Vec::new(),
             takes: TakePicker::default(),
@@ -238,7 +241,7 @@ impl AppState {
             inner.calendar_month = YearMonth::of(today);
         }
         inner.confirm_clear = false;
-        inner.picking = None;
+        inner.add_menu_open = false;
         inner.screen = screen;
         Self::bump_screen(&mut inner);
     }

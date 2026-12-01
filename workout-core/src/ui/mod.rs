@@ -11,6 +11,7 @@
 //! - [`settings`] — coaching, timing and data.
 //! - [`tab_bar`] — the bottom navigation.
 //! - [`kit`] — shared helpers and small custom widgets.
+//! - [`thumb`] — exercise pictures that play their motion on hover.
 
 pub mod complete;
 pub mod history;
@@ -18,6 +19,7 @@ pub mod home;
 pub mod kit;
 pub mod settings;
 pub mod tab_bar;
+pub mod thumb;
 pub mod workout;
 
 use agg_gui::{FlexColumn, HAnchor, Rebuilder, VAnchor, Widget};

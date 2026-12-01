@@ -48,9 +48,12 @@ pub mod fa {
     pub const DOT_CIRCLE_O: char = '\u{f192}';
     pub const UNDO: char = '\u{f0e2}';
     pub const EXCHANGE: char = '\u{f0ec}';
+    pub const BARS: char = '\u{f0c9}';
+    pub const CARET_DOWN: char = '\u{f0d7}';
+    pub const CARET_UP: char = '\u{f0d8}';
 
     /// Every code point above, for the coverage test.
-    pub const ALL: [char; 32] = [
+    pub const ALL: [char; 35] = [
         PLAY,
         PAUSE,
         STEP_FORWARD,
@@ -83,6 +86,9 @@ pub mod fa {
         DOT_CIRCLE_O,
         UNDO,
         EXCHANGE,
+        BARS,
+        CARET_DOWN,
+        CARET_UP,
     ];
 }
 

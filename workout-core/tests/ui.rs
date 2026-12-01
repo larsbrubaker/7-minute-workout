@@ -167,8 +167,8 @@ fn the_start_button_starts_a_workout() {
 }
 
 #[test]
-fn every_settings_tab_and_the_picker_paint() {
-    use workout_core::state::{Pick, SettingsTab};
+fn every_settings_tab_and_the_add_menu_paint() {
+    use workout_core::state::SettingsTab;
     use workout_core::voice::{SystemVoice, VoicePack};
     for size in [PHONE, DESKTOP] {
         let mut h = Harness::new(size);
@@ -186,24 +186,48 @@ fn every_settings_tab_and_the_picker_paint() {
             h.snapshot(&format!("settings-{}", tab.label().to_lowercase()));
         }
         h.state.set_settings_tab(SettingsTab::Routine);
-        h.state.open_picker(Some(Pick::Replace(1)));
-        assert!(h.colour_count() > 20, "the picker looks blank at {size:?}");
-        h.snapshot("settings-picker");
+        h.state.toggle_add_menu();
+        assert!(
+            h.colour_count() > 20,
+            "the add menu looks blank at {size:?}"
+        );
+        h.snapshot("settings-add-menu");
     }
 }
 
 #[test]
-fn tapping_a_routine_exercise_opens_the_picker() {
-    use workout_core::state::Pick;
+fn dragging_a_routine_row_by_its_grip_moves_it() {
     let mut h = Harness::new(PHONE);
     h.state.go(Screen::Settings);
     h.frame();
-    // Scan down the left of the page (the tiles' pictures) until a tap opens the picker:
-    // the first tile hit is exercise 1.
-    let mut y = 120.0;
-    while h.state.picking().is_none() && y < PHONE.height - TAB_BAR_HEIGHT {
-        h.click(60.0, y);
-        y += 8.0;
+    // Find the first row's grip: scan down the page's left edge (the grip strip sits just
+    // inside the page padding) for the y where a short drag starts moving rows.
+    let x = 16.0 + 20.0;
+    let mut y = 100.0;
+    let mut moved = false;
+    while !moved && y < 300.0 {
+        h.app.on_mouse_move(x, y);
+        h.app
+            .on_mouse_down(x, y, MouseButton::Left, Modifiers::default());
+        for step in 1..=20 {
+            h.app.on_mouse_move(x, y + step as f64 * 9.0);
+            h.frame();
+        }
+        h.app
+            .on_mouse_up(x, y + 180.0, MouseButton::Left, Modifiers::default());
+        h.frame();
+        moved = h.state.settings().routine[0] != workout_core::exercises::ExerciseId::JumpingJacks;
+        y += 6.0;
     }
-    assert_eq!(h.state.picking(), Some(Pick::Replace(0)));
+    assert!(moved, "no drag moved the first exercise");
+    // Jumping jacks went down two places (80 px rows, 180 px drag).
+    let routine = h.state.settings().routine;
+    assert_eq!(
+        routine[2],
+        workout_core::exercises::ExerciseId::JumpingJacks,
+        "{routine:?}"
+    );
+    assert!(h.state.can_undo_routine());
+    h.state.undo_routine();
+    assert!(h.state.settings().is_classic_routine());
 }

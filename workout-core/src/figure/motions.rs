@@ -85,6 +85,16 @@ impl Motion {
         self.keys[0].pose.solve()
     }
 
+    /// Seconds into the loop where the hero pose starts (an animation that begins from a
+    /// thumbnail starts here, so the picture does not jump).
+    pub fn hero_time(&self) -> f64 {
+        self.keys
+            .iter()
+            .take(self.hero)
+            .map(|k| k.hold + k.travel)
+            .sum()
+    }
+
     /// The hero pose, solved.
     pub fn hero_skeleton(&self) -> Skeleton {
         self.keys

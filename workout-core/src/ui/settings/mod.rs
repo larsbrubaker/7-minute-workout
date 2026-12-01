@@ -85,17 +85,6 @@ fn note(fonts: &Fonts, text: &str) -> Box<dyn Widget> {
     )
 }
 
-/// A full-width quiet button.
-fn wide_button(fonts: &Fonts, label: String, on_click: impl FnMut() + 'static) -> Button {
-    Button::new(label, Arc::clone(&fonts.bold))
-        .with_font_size(15.0)
-        .with_theme(quiet_button_theme())
-        .with_h_anchor(HAnchor::STRETCH)
-        .with_min_size(Size::new(0.0, 48.0))
-        .with_margin(Insets::from_sides(0.0, 0.0, 0.0, 10.0))
-        .on_click(on_click)
-}
-
 /// A titled segmented control choosing one of `choices` seconds (or rounds).
 fn choice(
     state: &AppState,
