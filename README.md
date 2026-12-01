@@ -1,5 +1,7 @@
 # 7 Minute Workout
 
+[![7 Minute Workout](readme_hero.png)](https://larsbrubaker.github.io/7-minute-workout/)
+
 The classic 7-minute workout as a web app for your phone or desktop: twelve exercises, 30
 seconds each with 10 seconds of rest, a voice coach, animated pictures of every exercise, and a
 history calendar of the days you worked out.
