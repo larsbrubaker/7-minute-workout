@@ -1,5 +1,5 @@
 //! The home screen: a greeting header with the streak and this week's days, the big Start
-//! button with the plan's length, and the twelve exercises of the circuit with their pictures.
+//! button with the plan's length, and the exercises of the routine with their pictures.
 
 use std::sync::Arc;
 
@@ -10,7 +10,7 @@ use agg_gui::{
 };
 
 use crate::date::WEEKDAY_LETTERS;
-use crate::exercises::{Exercise, EXERCISES};
+use crate::exercises::{Exercise, ExerciseId};
 use crate::figure::{motion, paint_scene, Motion};
 use crate::fonts::{fa, Fonts};
 use crate::plan::format_clock;
@@ -187,7 +187,7 @@ impl Widget for HomeHeader {
     }
 }
 
-/// One exercise of the circuit: picture, number, name, focus and cue.
+/// One exercise of the routine: picture, number, name, focus and cue.
 pub struct ExerciseRow {
     bounds: Rect,
     children: Vec<Box<dyn Widget>>,
@@ -199,8 +199,9 @@ pub struct ExerciseRow {
 }
 
 impl ExerciseRow {
-    pub fn new(fonts: Fonts, index: usize) -> Self {
-        let exercise = EXERCISES[index];
+    /// Row for `id` at routine position `index` (0-based).
+    pub fn new(fonts: Fonts, index: usize, id: ExerciseId) -> Self {
+        let exercise = *id.info();
         Self {
             bounds: Rect::default(),
             children: Vec::new(),
@@ -408,7 +409,7 @@ pub fn build(state: &AppState, fonts: &Fonts) -> Box<dyn Widget> {
         };
         format!(
             "{} exercises{rounds} · {} s work · {} s rest · {}",
-            crate::exercises::EXERCISES.len(),
+            settings.routine.len(),
             settings.work_secs,
             settings.rest_secs,
             format_clock(plan.total_secs())
@@ -417,13 +418,19 @@ pub fn build(state: &AppState, fonts: &Fonts) -> Box<dyn Widget> {
     .with_color(|| theme::TEXT_DIM)
     .centered();
 
+    let settings = state.settings();
+    let heading = if settings.is_classic_routine() {
+        "THE CIRCUIT"
+    } else {
+        "YOUR ROUTINE"
+    };
     let mut column = FlexColumn::new()
         .add(Box::new(header))
         .add(Box::new(start))
         .add(Box::new(summary))
-        .add(section_label(fonts, "THE CIRCUIT"));
-    for i in 0..EXERCISES.len() {
-        column = column.add(Box::new(ExerciseRow::new(fonts.clone(), i)));
+        .add(section_label(fonts, heading));
+    for (i, &id) in settings.routine.iter().enumerate() {
+        column = column.add(Box::new(ExerciseRow::new(fonts.clone(), i, id)));
     }
     scroll_page(column)
 }

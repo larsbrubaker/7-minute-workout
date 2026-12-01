@@ -85,7 +85,7 @@ fn snapshot(s: &Session) -> Snapshot {
         number: s.exercise_number().min(s.plan().exercise_count()),
         count: s.plan().exercise_count(),
         paused: s.is_paused(),
-        mirror: seg.is_exercise() && ex.halfway_call.is_some() && s.fraction() >= 0.5,
+        mirror: seg.is_exercise() && ex.switch_sides && s.fraction() >= 0.5,
         strip,
     }
 }
@@ -476,7 +476,9 @@ pub fn build(state: &AppState, fonts: &Fonts) -> Box<dyn Widget> {
     .with_fill(move || {
         let kind = s3
             .with_session(|s| s.segment().kind)
-            .unwrap_or(SegmentKind::GetReady { first: 0 });
+            .unwrap_or(SegmentKind::GetReady {
+                first: crate::exercises::ExerciseId::JumpingJacks,
+            });
         phase_color(kind)
     })
     .with_icon_color(theme::BG);

@@ -1,5 +1,6 @@
 //! Paints the exercise illustration: the figure (a rounded "mannequin" in shirt, shorts and
-//! shoes), its shadow, and the prop it uses (wall, chair or mat), scaled to fit a widget rect.
+//! shoes), its shadow, and the prop it uses (wall, chair, dumbbells or mat), scaled to fit a
+//! widget rect.
 //!
 //! Everything is vector paths through agg-gui's `DrawCtx`, so it is crisp at any size and on
 //! any display. The world-to-screen fit ([`Fit`]) is computed from the whole motion's extent,
@@ -11,7 +12,7 @@ use agg_gui::{Color, DrawCtx, LineCap, LineJoin, Rect};
 use crate::exercises::{Exercise, ExerciseId, Prop};
 
 use super::motions::{View, DIP_CHAIR, SEAT_Y, STEP_CHAIR, WALL_X};
-use super::skeleton::{Skeleton, HEAD_RADIUS, LIMB_RADIUS, TORSO_RADIUS, V2};
+use super::skeleton::{Side, Skeleton, HEAD_RADIUS, LIMB_RADIUS, TORSO_RADIUS, V2};
 use super::Motion;
 
 /// Colours of the figure and its props.
@@ -66,16 +67,25 @@ fn chair_for(id: ExerciseId) -> Option<((f64, f64), bool)> {
 }
 
 const CHAIR_BACK: f64 = 0.44;
+/// Half the length of a dumbbell's handle and plates.
+const DUMBBELL_HALF: f64 = 0.11;
 const WALL_TOP: f64 = 1.75;
 
 /// Everything the illustration of `ex` ever covers: the figure through its whole motion, the
 /// head's full radius, the prop and a strip of floor.
 pub fn scene_bounds(ex: &Exercise, motion: &Motion) -> WorldBox {
     let mut b = WorldBox::empty();
+    let hand_reach = if ex.prop == Prop::Dumbbells {
+        DUMBBELL_HALF + 0.05
+    } else {
+        LIMB_RADIUS
+    };
     for s in motion.samples(32) {
         for p in s.points() {
             b.include(p, LIMB_RADIUS);
         }
+        b.include(s.near.hand, hand_reach);
+        b.include(s.far.hand, hand_reach);
         b.include(s.head, HEAD_RADIUS + 0.01);
         b.include(s.hip, TORSO_RADIUS);
         b.include(s.neck, TORSO_RADIUS);
@@ -221,6 +231,42 @@ fn paint_props(
     }
 }
 
+/// A dumbbell in the hand at the end of `side`'s arm. Side on, it is seen end-on (a plate);
+/// from the front, it lies across the forearm.
+fn paint_dumbbell(
+    ctx: &mut dyn DrawCtx,
+    fit: &Fit,
+    side: &Side,
+    view: View,
+    plate: Color,
+    bar: Color,
+) {
+    match view {
+        View::Side => {
+            dot(ctx, fit, side.hand, 0.085, plate);
+            dot(ctx, fit, side.hand, 0.032, bar);
+        }
+        View::Front => {
+            let along = side.hand.minus(side.elbow);
+            let len = along.len().max(1e-9);
+            let across = V2::new(-along.y / len, along.x / len);
+            let end = |k: f64| side.hand.plus(across.scale(k));
+            bone(
+                ctx,
+                fit,
+                end(-DUMBBELL_HALF),
+                end(DUMBBELL_HALF),
+                0.018,
+                bar,
+            );
+            for k in [-1.0, 1.0] {
+                bone(ctx, fit, end(k * 0.07), end(k * DUMBBELL_HALF), 0.05, plate);
+            }
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 fn paint_limbs(
     ctx: &mut dyn DrawCtx,
     fit: &Fit,
@@ -228,6 +274,7 @@ fn paint_limbs(
     near: bool,
     view: View,
     style: &FigureStyle,
+    dumbbells: bool,
 ) {
     let side = if near { &s.near } else { &s.far };
     let dim = if near || view == View::Front {
@@ -249,6 +296,11 @@ fn paint_limbs(
     // Arm.
     bone(ctx, fit, s.shoulder, side.elbow, r * 1.05, shirt);
     bone(ctx, fit, side.elbow, side.hand, r * 0.85, skin);
+    if dumbbells {
+        let plate = shade(Color::from_rgb8(0xa3, 0xad, 0xbd), dim);
+        let bar = shade(Color::from_rgb8(0x5d, 0x67, 0x79), dim);
+        paint_dumbbell(ctx, fit, side, view, plate, bar);
+    }
     dot(ctx, fit, side.hand, r * 1.05, skin);
 }
 
@@ -334,12 +386,13 @@ pub fn paint_scene(
     );
     ctx.fill();
 
-    paint_limbs(ctx, &fit, skeleton, false, motion.view, style);
+    let dumbbells = ex.prop == Prop::Dumbbells;
+    paint_limbs(ctx, &fit, skeleton, false, motion.view, style, dumbbells);
     // Shorts at the pelvis, then the shirt up to the neck.
     let up = skeleton.neck.minus(skeleton.hip);
     let waist = skeleton.hip.plus(up.scale(0.22));
     bone(ctx, &fit, skeleton.hip, waist, TORSO_RADIUS, style.shorts);
     bone(ctx, &fit, waist, skeleton.neck, TORSO_RADIUS, style.shirt);
     paint_head(ctx, &fit, skeleton, motion.view, style);
-    paint_limbs(ctx, &fit, skeleton, true, motion.view, style);
+    paint_limbs(ctx, &fit, skeleton, true, motion.view, style, dumbbells);
 }

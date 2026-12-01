@@ -2,12 +2,21 @@
 //! session, settings, history, the calendar's month and selected day — plus the glue that turns
 //! session cues into speech and beeps through the [`Platform`].
 //!
+//! Split by topic: this file holds the screens, the workout and the history; `coach.rs` the
+//! coach's voice (voice packs, browser voices, saying utterances); `routine.rs` editing the
+//! routine and the Settings screen's tabs.
+//!
 //! Widgets hold a cheap clone (`Rc` inside) and read it while painting; buttons call its
 //! methods. Two counters tell the widget tree when to rebuild (agg-gui `Rebuilder`s key on
 //! them): [`AppState::screen_version`] moves when the screen changes or the history changes,
 //! [`AppState::detail_version`] for smaller in-screen changes (the calendar's selected day,
 //! the clear-history confirmation). Everything else is read live at paint time, and every
 //! mutation asks agg-gui for a layout and a redraw.
+
+mod coach;
+mod routine;
+
+pub use routine::{Pick, SettingsTab};
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -22,6 +31,7 @@ use crate::plan::Plan;
 use crate::platform::{LocalNow, Platform};
 use crate::session::{Cue, Session};
 use crate::settings::Settings;
+use crate::voice::{SystemVoice, TakePicker, VoicePack};
 
 /// Longest frame gap the workout clock trusts (a stalled tab must not skip an exercise).
 const MAX_TICK: f64 = 0.5;
@@ -62,6 +72,14 @@ struct Inner {
     /// False while a saved blob failed to load (so it is not overwritten) and in demo mode.
     can_save: bool,
     load_error: Option<String>,
+    settings_tab: SettingsTab,
+    /// The exercise picker is open (Settings ▸ Routine), for this slot.
+    picking: Option<Pick>,
+    /// Recorded voices found in the voices folder (`None` until the index has loaded).
+    voice_packs: Option<Vec<VoicePack>>,
+    /// The browser's speech-synthesis voices.
+    system_voices: Vec<SystemVoice>,
+    takes: TakePicker,
 }
 
 /// See the module docs.
@@ -97,11 +115,18 @@ impl AppState {
             confirm_clear: false,
             can_save,
             load_error,
+            settings_tab: SettingsTab::Routine,
+            picking: None,
+            voice_packs: None,
+            system_voices: Vec::new(),
+            takes: TakePicker::default(),
         };
-        Self {
+        let state = Self {
             inner: Rc::new(RefCell::new(inner)),
             platform,
-        }
+        };
+        state.apply_coach();
+        state
     }
 
     /// Replace the history with a made-up month of workouts and stop saving (the `?demo`
@@ -213,6 +238,7 @@ impl AppState {
             inner.calendar_month = YearMonth::of(today);
         }
         inner.confirm_clear = false;
+        inner.picking = None;
         inner.screen = screen;
         Self::bump_screen(&mut inner);
     }
@@ -380,7 +406,10 @@ impl AppState {
         };
         for cue in cues {
             match cue {
-                Cue::Say { text, interrupt } if voice => self.platform.speak(text, *interrupt),
+                Cue::Say {
+                    utterance,
+                    interrupt,
+                } if voice => self.say(utterance, *interrupt),
                 Cue::Beep(beep) if beeps => self.platform.beep(*beep),
                 Cue::Hush => self.platform.hush(),
                 _ => {}
@@ -415,17 +444,17 @@ impl AppState {
         let on = !self.settings().voice;
         self.update_settings(|s| s.voice = on);
         if on {
-            self.platform.speak("Voice on", true);
+            let id = self
+                .with_session(|s| s.featured().id)
+                .unwrap_or_else(|| self.settings().routine[0]);
+            let utterance = crate::voice::Utterance::new(
+                "Voice on.",
+                vec![crate::voice::Phrase::about("voice-on", id)],
+            );
+            self.say(&utterance, true);
         } else {
             self.platform.hush();
         }
-    }
-
-    /// Say a sample line (Settings ▸ Test voice), whatever the voice setting.
-    pub fn test_voice(&self) {
-        self.platform
-            .speak("Get ready. First up: jumping jacks.", true);
-        self.platform.beep(crate::session::Beep::Go);
     }
 
     /// First tap arms the confirmation; the second clears.
@@ -502,6 +531,10 @@ mod tests {
         assert!(!platform
             .calls_starting("say! Rest. Next up: Wall sit.")
             .is_empty());
+        assert!(
+            platform.calls_starting("clips").is_empty(),
+            "no pack chosen"
+        );
 
         // Reloading from the saved blob keeps the workout.
         let again = AppState::new(platform.clone());

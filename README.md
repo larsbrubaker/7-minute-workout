@@ -2,8 +2,8 @@
 
 [![7 Minute Workout](readme_hero.png)](https://larsbrubaker.github.io/7-minute-workout/)
 
-The classic 7-minute workout as a web app for your phone or desktop: twelve exercises, 30
-seconds each with 10 seconds of rest, a voice coach, animated pictures of every exercise, and a
+The classic 7-minute workout as a web app for your phone or desktop: twelve exercises (or your
+own routine), 30 seconds each with 10 seconds of rest, a voice coach, animated pictures of every exercise, and a
 history calendar of the days you worked out.
 
 **[Open the app](https://larsbrubaker.github.io/7-minute-workout/)** — on a phone, use "Add to
@@ -13,16 +13,24 @@ Home Screen" to keep it one tap away.
 
 - **The standard circuit** in its published order: jumping jacks, wall sit, push-ups, crunches,
   step-ups, squats, triceps dips, plank, high knees, lunges, push-up and rotation, side plank.
+- **Your own routine**: swap any exercise, add more at the end, reorder or remove them, from a
+  library of 26 (the classic twelve plus bicep curls, plié squats, burpees, mountain climbers,
+  butt kicks, glute bridges, calf raises, bicycle crunches, superman, leg raises, jump squats,
+  shoulder press, lateral raises and flutter kicks). Reset to the classic circuit any time.
 - **Voice coach**: "Get ready", each exercise by name, "Halfway there", "Switch sides", a
   3-2-1 countdown, "Rest. Next up: …", and a finish. Beeps on every countdown and start.
-- **Animated pictures**: a figure demonstrates each exercise (with its wall or chair), flipping
+  Choose any of your device's voices, with a preview.
+- **Recorded voices**: drop a voice actor's recordings into `web/public/voices/<name>/` and they
+  become a coach on Settings ▸ Voice. Lines can be recorded per exercise and in several takes,
+  so the coach varies what it says. [What to record and how](web/public/voices/README.md).
+- **Animated pictures**: a figure demonstrates each exercise (with its wall, chair or dumbbells), flipping
   sides halfway through one-sided moves.
 - **Big, glanceable timer**: a colour per phase (get ready, work, rest), a countdown ring and a
-  progress strip of all twelve exercises. Pause, skip back or forward, or end early.
+  progress strip of every exercise. Pause, skip back or forward, or end early.
 - **History**: workouts, current and best streak, active time, a month calendar (tap a day for
   its workouts) and your recent sessions. Kept in your browser on your device only.
-- **Settings**: exercise and rest length, get-ready time, 1–3 rounds, voice, beeps, and keeping
-  the screen awake during a workout.
+- **Settings**, in tabs: the routine; exercise and rest length, get-ready time and 1–3 rounds;
+  the coach's voice and beeps; keeping the screen awake and your data.
 
 ## Built with
 

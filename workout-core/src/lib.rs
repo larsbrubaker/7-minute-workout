@@ -7,8 +7,9 @@
 //!
 //! Modules, bottom up:
 //! - [`date`] — civil dates for the history and calendar.
-//! - [`exercises`] — the twelve exercises of the circuit, in order.
-//! - [`settings`] — interval lengths, rounds, voice / beeps / wake lock.
+//! - [`exercises`] — the exercise library and the classic twelve-exercise circuit.
+//! - [`voice`] — the coach's lines, recorded voice packs, the recording script.
+//! - [`settings`] — the routine, interval lengths, rounds, the coach, beeps, wake lock.
 //! - [`plan`] — the timed segment list a workout walks.
 //! - [`session`] — the running workout and the coach's cues.
 //! - [`history`] — logged workouts, stats and streaks.
@@ -36,6 +37,7 @@ pub mod settings;
 pub mod state;
 pub mod theme;
 pub mod ui;
+pub mod voice;
 
 use agg_gui::App;
 

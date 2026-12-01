@@ -1,7 +1,9 @@
 # 7-Minute Workout — working charter
 
-A browser workout coach for phone and desktop: the classic 12-exercise, 7-minute circuit with a
-voice coach, beeps, animated exercise pictures, and a history calendar kept in the browser.
+A browser workout coach for phone and desktop: the classic 12-exercise, 7-minute circuit (or a
+routine the user builds from a 26-exercise library) with a voice coach (speech synthesis or a
+recorded voice pack), beeps, animated exercise pictures, and a history calendar kept in the
+browser.
 Built on agg-gui and shipped as WebAssembly on GitHub Pages. There is no native app: run it in
 a local browser (`bun run dev` in `web/`) to try changes.
 
@@ -29,15 +31,21 @@ fix it, keep the test. Never weaken or delete a test to make it pass.
 
 ```
 workout-core/   rlib, everything testable (see src/lib.rs for the module map)
-  src/session.rs  the running workout and the coach's cues (voice lines, beeps)
-  src/state.rs    AppState: screens, session, settings, history; cues -> Platform
-  src/figure/     2D skeleton (FK + IK), keyframed motions per exercise, renderer
-  src/ui/         screens: home, workout, complete, history, settings, tab bar
+  src/exercises.rs the exercise library (stable keys) and the classic circuit
+  src/session.rs  the running workout and the coach's cues (utterances, beeps)
+  src/voice.rs    the coach's lines, voice packs (takes, per-exercise lines), the script
+  src/state/      AppState: screens, session, settings, history; coach.rs (voices),
+                  routine.rs (routine editing, Settings tabs)
+  src/figure/     2D skeleton (FK + IK), motions (classic.rs, extras.rs), renderer
+  src/ui/         screens: home, workout, complete, history, settings/ (tabs), tab bar
   tests/ui.rs     headless UI tests (WORKOUT_SNAPSHOT_DIR=dir writes PNGs of each screen)
-  examples/       figure_sheet (all keyframes in one PNG), make_icons (web/public icons)
-workout-web/    cdylib: the browser Platform (speechSynthesis, Web Audio, wake lock,
-                localStorage, Date), ?demo history, pause when the page is hidden
+  examples/       figure_sheet (keyframes, --heroes, or one exercise's loop as a PNG),
+                  make_icons (web/public icons), voice_script (voices/SCRIPT.md + .csv)
+workout-web/    cdylib: the browser Platform (speechSynthesis, Web Audio beeps and voice-pack
+                playback, wake lock, localStorage, Date), ?demo history, pause when hidden
 web/            index.html + vite bootstrap + manifest (installable on a phone home screen)
+  voices-index.ts Vite plugin: indexes public/voices/<pack>/ into voices/index.json
+  public/voices/  recorded voice packs; README.md (how to record), SCRIPT.md/.csv (generated)
 ```
 
 ## Build, test, run
@@ -51,7 +59,10 @@ wasm-pack build workout-web --target web --out-dir ../web/public/pkg --no-typesc
 cd web && bun install && bun run dev      # http://localhost:5173 (and your LAN IP for a phone)
 ```
 
-`?demo` in the page URL shows a made-up history (and saves nothing). Speech on a phone needs
+`?demo` in the page URL shows a made-up history (and saves nothing). After changing a voice
+line or adding an exercise, run `cargo run -p workout-core --example voice_script` (a test
+fails while `web/public/voices/SCRIPT.*` are stale). Exercise keys are saved in routines and
+name voice-pack folders: never rename one once shipped. Speech on a phone needs
 one tap first (browsers require a gesture); the shell unlocks it on the first touch.
 Run `scripts/pre-commit-check.ps1` (or `.sh`) before committing; it mirrors CI.
 

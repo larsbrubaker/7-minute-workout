@@ -1,23 +1,28 @@
 //! The timed plan of one workout: a flat list of segments (get ready, then exercise / rest
-//! alternating, with a longer break between rounds), built from the user's [`Settings`].
+//! alternating, with a longer break between rounds), built from the user's [`Settings`]: their
+//! routine (the classic twelve unless they changed it), interval lengths and rounds.
 //!
 //! `session.rs` walks this list in real time; the workout screen reads it for the progress bar
 //! and the time left; the home screen reads [`Plan::total_secs`] for the duration it shows.
 
-use crate::exercises::{exercise, Exercise, EXERCISES};
+use crate::exercises::{Exercise, ExerciseId};
 use crate::settings::{Settings, ROUND_BREAK_SECS};
 
 /// What a stretch of the workout is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SegmentKind {
     /// Before the first exercise; `first` is the exercise about to start.
-    GetReady { first: usize },
-    /// Working: circuit position `index` (0 to 11) of `round` (1-based).
-    Exercise { index: usize, round: u32 },
+    GetReady { first: ExerciseId },
+    /// Working: `id`, at routine position `index` (0-based) of `round` (1-based).
+    Exercise {
+        id: ExerciseId,
+        index: usize,
+        round: u32,
+    },
     /// Resting before `next`; `round_break` when a round just ended (`round` is the one that
     /// ended).
     Rest {
-        next: usize,
+        next: ExerciseId,
         round_break: bool,
         round: u32,
     },
@@ -35,9 +40,9 @@ impl Segment {
     /// The exercise this segment shows: the one being done, or the one coming up.
     pub fn featured(&self) -> &'static Exercise {
         match self.kind {
-            SegmentKind::GetReady { first } => exercise(first),
-            SegmentKind::Exercise { index, .. } => exercise(index),
-            SegmentKind::Rest { next, .. } => exercise(next),
+            SegmentKind::GetReady { first } => first.info(),
+            SegmentKind::Exercise { id, .. } => id.info(),
+            SegmentKind::Rest { next, .. } => next.info(),
         }
     }
 
@@ -58,15 +63,16 @@ impl Plan {
     /// The plan `settings` describe.
     pub fn from_settings(settings: &Settings) -> Self {
         let s = settings.clone().sanitized();
-        let n = EXERCISES.len();
+        let routine = &s.routine;
+        let n = routine.len();
         let mut segments = vec![Segment {
-            kind: SegmentKind::GetReady { first: 0 },
+            kind: SegmentKind::GetReady { first: routine[0] },
             duration: f64::from(s.get_ready_secs),
         }];
         for round in 1..=s.rounds {
-            for index in 0..n {
+            for (index, &id) in routine.iter().enumerate() {
                 segments.push(Segment {
-                    kind: SegmentKind::Exercise { index, round },
+                    kind: SegmentKind::Exercise { id, index, round },
                     duration: f64::from(s.work_secs),
                 });
                 let last_of_round = index + 1 == n;
@@ -82,7 +88,7 @@ impl Plan {
                 if rest > 0 {
                     segments.push(Segment {
                         kind: SegmentKind::Rest {
-                            next: (index + 1) % n,
+                            next: routine[(index + 1) % n],
                             round_break: last_of_round,
                             round,
                         },
@@ -102,7 +108,7 @@ impl Plan {
         self.segments.iter().map(|s| s.duration).sum()
     }
 
-    /// Number of exercise segments (12 per round).
+    /// Number of exercise segments (the routine's length per round).
     pub fn exercise_count(&self) -> usize {
         self.segments.iter().filter(|s| s.is_exercise()).count()
     }
@@ -132,6 +138,7 @@ pub fn format_clock(secs: f64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::exercises::CLASSIC;
 
     #[test]
     fn the_classic_plan_is_twelve_by_thirty_with_ten_second_rests() {
@@ -142,12 +149,27 @@ mod tests {
         assert_eq!(plan.total_secs(), 10.0 + 12.0 * 30.0 + 11.0 * 10.0);
         assert!(matches!(
             plan.segments[0].kind,
-            SegmentKind::GetReady { first: 0 }
+            SegmentKind::GetReady {
+                first: ExerciseId::JumpingJacks
+            }
         ));
         assert!(matches!(
             plan.segments.last().map(|s| s.kind),
-            Some(SegmentKind::Exercise { index: 11, .. })
+            Some(SegmentKind::Exercise {
+                id: ExerciseId::SidePlank,
+                index: 11,
+                ..
+            })
         ));
+        let ids: Vec<_> = plan
+            .segments
+            .iter()
+            .filter_map(|s| match s.kind {
+                SegmentKind::Exercise { id, .. } => Some(id),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(ids, CLASSIC);
     }
 
     #[test]
@@ -185,6 +207,27 @@ mod tests {
         let plan = Plan::from_settings(&settings);
         assert_eq!(plan.segments.len(), 13);
         assert_eq!(plan.exercises_before(13), 12);
+    }
+
+    #[test]
+    fn a_custom_routine_drives_the_plan() {
+        let settings = Settings {
+            routine: vec![
+                ExerciseId::Burpees,
+                ExerciseId::BicepCurls,
+                ExerciseId::Burpees,
+            ],
+            ..Settings::default()
+        };
+        let plan = Plan::from_settings(&settings);
+        assert_eq!(plan.exercise_count(), 3);
+        assert_eq!(plan.segments[0].featured().name, "Burpees");
+        assert_eq!(
+            plan.segments[2].featured().name,
+            "Bicep Curls",
+            "rest names the next"
+        );
+        assert_eq!(plan.total_secs(), 10.0 + 3.0 * 30.0 + 2.0 * 10.0);
     }
 
     #[test]

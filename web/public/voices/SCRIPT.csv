@@ -1,0 +1,49 @@
+file,say,when,required
+"get-ready","Get ready.","The workout starts.",yes
+"get-ready-2-rounds","Get ready for two rounds.","The workout starts, set to two rounds.",yes
+"get-ready-3-rounds","Get ready for three rounds.","The workout starts, set to three rounds.",yes
+"get-ready-4-rounds","Get ready for four rounds.","The workout starts, set to four rounds.",yes
+"get-ready-5-rounds","Get ready for five rounds.","The workout starts, set to five rounds.",yes
+"first-up","First up: (the exercise name follows)","Right after ""Get ready""; the first exercise's name follows.",yes
+"three","Three.","Three seconds before any exercise or rest ends.",yes
+"two","Two.","Two seconds before the end.",yes
+"one","One.","One second before the end.",yes
+"go","Go!","An exercise starts. (With no rest between exercises, the name comes first: ""Squats. Go!"")",yes
+"halfway","Halfway there.","Halfway through an exercise.",yes
+"switch-sides","Switch sides.","Halfway through a one-sided exercise (the side plank), instead of ""Halfway there"".",yes
+"ten-seconds","Ten seconds left.","Ten seconds before the end of exercises 40 seconds or longer.",yes
+"rest","Rest.","An exercise ends and a rest begins.",yes
+"next-up","Next up: (the exercise name follows)","Right after ""Rest"" or a round break; the next exercise's name follows.",yes
+"round-1-done","Round one done! Take a minute.","The break after round one.",yes
+"round-2-done","Round two done! Take a minute.","The break after round two.",yes
+"round-3-done","Round three done! Take a minute.","The break after round three.",yes
+"round-4-done","Round four done! Take a minute.","The break after round four.",yes
+"complete","Workout complete! Great job.","The last exercise ends.",yes
+"resume","Resume.","The workout is un-paused.",yes
+"voice-on","Voice on.","The speaker button on the workout screen turns the voice back on.",yes
+"jumping-jacks/name","Jumping jacks.","The name of Jumping Jacks.",yes
+"wall-sit/name","Wall sit.","The name of Wall Sit.",yes
+"push-ups/name","Push ups.","The name of Push-ups.",yes
+"crunches/name","Abdominal crunches.","The name of Abdominal Crunches.",yes
+"step-ups/name","Step ups onto a chair.","The name of Step-ups onto Chair.",yes
+"squats/name","Squats.","The name of Squats.",yes
+"triceps-dips/name","Triceps dips on a chair.","The name of Triceps Dips on Chair.",yes
+"plank/name","Plank.","The name of Plank.",yes
+"high-knees/name","High knees, running in place.","The name of High Knees Running in Place.",yes
+"lunges/name","Lunges.","The name of Lunges.",yes
+"push-up-rotation/name","Push up and rotation.","The name of Push-up and Rotation.",yes
+"side-plank/name","Side plank.","The name of Side Plank.",yes
+"bicep-curls/name","Bicep curls.","The name of Bicep Curls.",if used
+"plie-squats/name","Plié squats.","The name of Plié Squats.",if used
+"burpees/name","Burpees.","The name of Burpees.",if used
+"mountain-climbers/name","Mountain climbers.","The name of Mountain Climbers.",if used
+"butt-kicks/name","Butt kicks.","The name of Butt Kicks.",if used
+"glute-bridge/name","Glute bridge.","The name of Glute Bridge.",if used
+"calf-raises/name","Calf raises.","The name of Calf Raises.",if used
+"bicycle-crunches/name","Bicycle crunches.","The name of Bicycle Crunches.",if used
+"superman/name","Superman.","The name of Superman.",if used
+"leg-raises/name","Leg raises.","The name of Leg Raises.",if used
+"jump-squats/name","Jump squats.","The name of Jump Squats.",if used
+"shoulder-press/name","Shoulder press.","The name of Shoulder Press.",if used
+"lateral-raises/name","Lateral raises.","The name of Lateral Raises.",if used
+"flutter-kicks/name","Flutter kicks.","The name of Flutter Kicks.",if used

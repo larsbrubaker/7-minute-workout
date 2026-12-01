@@ -3,8 +3,12 @@
 //!
 //! The session owns no clock: [`Session::advance`] takes the seconds since the last call (the
 //! workout view passes frame deltas), so the whole timeline, cues included, is unit-tested by
-//! feeding it time. `state.rs` turns the cues into calls on the `Platform` (speech synthesis
-//! and Web Audio in the browser), honouring the voice and beep settings.
+//! feeding it time. `state.rs` turns the cues into calls on the `Platform` (speech synthesis,
+//! a recorded voice pack, Web Audio beeps), honouring the voice and beep settings.
+//!
+//! Each spoken cue is a [`voice::Utterance`]: the sentence for speech synthesis plus the same
+//! words as voice-pack phrases (line keys from [`voice::LINES`], each about the exercise on
+//! screen so a pack can record its own take for that exercise).
 //!
 //! What the coach says:
 //! - get ready: "Get ready. First up: jumping jacks."
@@ -16,8 +20,9 @@
 //! - each rest: a stop beep and "Rest. Next up: wall sit." ("Round one done…" between rounds);
 //! - the end: a fanfare and "Workout complete! Great job."
 
-use crate::exercises::Exercise;
+use crate::exercises::{Exercise, ExerciseId};
 use crate::plan::{Plan, Segment, SegmentKind};
+use crate::voice::{self, Phrase, Utterance};
 
 /// A sound the shell plays.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -35,10 +40,10 @@ pub enum Beep {
 /// One thing the coach does.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Cue {
-    /// Speak `text`; `interrupt` cuts off whatever is still being said (countdowns must land
-    /// on their second).
+    /// Say `utterance`; `interrupt` cuts off whatever is still being said (countdowns must
+    /// land on their second).
     Say {
-        text: String,
+        utterance: Utterance,
         interrupt: bool,
     },
     Beep(Beep),
@@ -46,10 +51,26 @@ pub enum Cue {
     Hush,
 }
 
-fn say(text: impl Into<String>, interrupt: bool) -> Cue {
+/// Say `text`, recorded as `phrases`.
+fn say(text: impl Into<String>, phrases: Vec<Phrase>, interrupt: bool) -> Cue {
     Cue::Say {
-        text: text.into(),
+        utterance: Utterance::new(text, phrases),
         interrupt,
+    }
+}
+
+/// Say general line `key` (its script text) about `ex`.
+fn say_line(key: &'static str, ex: ExerciseId, interrupt: bool) -> Cue {
+    let text = voice::line_by_key(key).map_or(key, |l| l.text);
+    say(text, vec![Phrase::about(key, ex)], interrupt)
+}
+
+/// The voice-pack key of a countdown number.
+fn count_key(n: u32) -> &'static str {
+    match n {
+        3 => "three",
+        2 => "two",
+        _ => "one",
     }
 }
 
@@ -172,7 +193,7 @@ impl Session {
         if self.paused {
             vec![Cue::Hush]
         } else {
-            vec![say("Resume", true)]
+            vec![say_line("resume", self.featured().id, true)]
         }
     }
 
@@ -270,7 +291,7 @@ impl Session {
         self.finished = true;
         self.elapsed = self.segment().duration;
         cues.push(Cue::Beep(Beep::Fanfare));
-        cues.push(say("Workout complete! Great job.", true));
+        cues.push(say_line("complete", self.featured().id, true));
     }
 
     /// The cues for entering the current segment. `name_exercise` makes an exercise start say
@@ -278,40 +299,59 @@ impl Session {
     fn enter_cues(&self, name_exercise: bool) -> Vec<Cue> {
         let segment = self.segment();
         let ex = segment.featured();
+        let id = ex.id;
         match segment.kind {
             SegmentKind::GetReady { .. } => {
-                let text = if self.plan.rounds > 1 {
-                    format!(
-                        "Get ready for {} rounds. First up: {}.",
-                        number_word(self.plan.rounds),
-                        ex.spoken
-                    )
-                } else {
-                    format!("Get ready. First up: {}.", ex.spoken)
+                let (text, key) = match self.plan.rounds {
+                    2 => ("Get ready for two rounds.", "get-ready-2-rounds"),
+                    3 => ("Get ready for three rounds.", "get-ready-3-rounds"),
+                    4 => ("Get ready for four rounds.", "get-ready-4-rounds"),
+                    5.. => ("Get ready for five rounds.", "get-ready-5-rounds"),
+                    _ => ("Get ready.", "get-ready"),
                 };
-                vec![say(text, true)]
+                vec![say(
+                    format!("{text} First up: {}.", ex.spoken),
+                    vec![Phrase::about(key, id), Phrase::about("first-up", id)],
+                    true,
+                )]
             }
             SegmentKind::Exercise { .. } => {
-                let text = if name_exercise {
-                    format!("{}. Go!", ex.spoken)
+                let cue = if name_exercise {
+                    say(
+                        format!("{}. Go!", ex.spoken),
+                        vec![Phrase::name(id), Phrase::about("go", id)],
+                        true,
+                    )
                 } else {
-                    "Go!".to_string()
+                    say_line("go", id, true)
                 };
-                vec![Cue::Beep(Beep::Go), say(text, true)]
+                vec![Cue::Beep(Beep::Go), cue]
             }
             SegmentKind::Rest {
                 round_break, round, ..
             } => {
-                let text = if round_break {
-                    format!(
-                        "Round {} done! Take a minute. Next up: {}.",
-                        number_word(round),
-                        ex.spoken
+                let (text, key) = if round_break {
+                    let key = match round {
+                        1 => "round-1-done",
+                        2 => "round-2-done",
+                        3 => "round-3-done",
+                        _ => "round-4-done",
+                    };
+                    (
+                        format!("Round {} done! Take a minute.", number_word(round)),
+                        key,
                     )
                 } else {
-                    format!("Rest. Next up: {}.", ex.spoken)
+                    ("Rest.".to_string(), "rest")
                 };
-                vec![Cue::Beep(Beep::Stop), say(text, true)]
+                vec![
+                    Cue::Beep(Beep::Stop),
+                    say(
+                        format!("{text} Next up: {}.", ex.spoken),
+                        vec![Phrase::about(key, id), Phrase::about("next-up", id)],
+                        true,
+                    ),
+                ]
             }
         }
     }
@@ -324,24 +364,27 @@ impl Session {
         if segment.is_exercise() {
             let ex = segment.featured();
             if d >= 10.0 && crossed(d / 2.0) {
-                match ex.halfway_call {
-                    Some(call) => {
-                        cues.push(Cue::Beep(Beep::Tick));
-                        cues.push(say(call, true));
-                    }
-                    None if d >= 20.0 => cues.push(say("Halfway there", false)),
-                    None => {}
+                if ex.switch_sides {
+                    cues.push(Cue::Beep(Beep::Tick));
+                    cues.push(say_line("switch-sides", ex.id, true));
+                } else if d >= 20.0 {
+                    cues.push(say_line("halfway", ex.id, false));
                 }
             }
             if d >= 40.0 && crossed(d - 10.0) {
-                cues.push(say("Ten seconds left", false));
+                cues.push(say_line("ten-seconds", ex.id, false));
             }
         }
+        let id = segment.featured().id;
         for k in [3u32, 2, 1] {
             let t = d - f64::from(k);
             if t >= 1.0 && crossed(t) {
                 cues.push(Cue::Beep(Beep::Tick));
-                cues.push(say(number_word(k), true));
+                cues.push(say(
+                    number_word(k),
+                    vec![Phrase::about(count_key(k), id)],
+                    true,
+                ));
             }
         }
     }
@@ -359,7 +402,7 @@ mod tests {
     fn spoken(cues: &[Cue]) -> Vec<String> {
         cues.iter()
             .filter_map(|c| match c {
-                Cue::Say { text, .. } => Some(text.clone()),
+                Cue::Say { utterance, .. } => Some(utterance.text.clone()),
                 _ => None,
             })
             .collect()
@@ -400,7 +443,7 @@ mod tests {
         assert_eq!(
             spoken(&cues),
             [
-                "Halfway there",
+                "Halfway there.",
                 "three",
                 "two",
                 "one",
@@ -419,7 +462,7 @@ mod tests {
         run(&mut s, to_side_plank + 0.5);
         assert_eq!(s.featured().name, "Side Plank");
         let cues = run(&mut s, 16.0);
-        assert_eq!(spoken(&cues), ["Switch sides"]);
+        assert_eq!(spoken(&cues), ["Switch sides."]);
     }
 
     #[test]
@@ -437,7 +480,8 @@ mod tests {
         assert!(cues.contains(&Cue::Beep(Beep::Fanfare)));
         // Every exercise was announced by name.
         let all = spoken(&cues).join(" | ");
-        for ex in crate::exercises::EXERCISES.iter().skip(1) {
+        for id in crate::exercises::CLASSIC.iter().skip(1) {
+            let ex = id.info();
             assert!(all.contains(ex.spoken), "never announced {}", ex.spoken);
         }
     }
@@ -470,7 +514,7 @@ mod tests {
         assert_eq!(s.toggle_pause(), vec![Cue::Hush]);
         assert!(s.advance(5.0).is_empty());
         assert_eq!(s.elapsed(), 0.0);
-        assert_eq!(spoken(&s.toggle_pause()), ["Resume"]);
+        assert_eq!(spoken(&s.toggle_pause()), ["Resume."]);
         s.advance(2.0);
         assert_eq!(s.elapsed(), 2.0);
     }
@@ -516,6 +560,52 @@ mod tests {
             spoken(&cues).last().map(String::as_str),
             Some("Wall sit. Go!")
         );
+    }
+
+    #[test]
+    fn every_spoken_cue_has_phrases_a_voice_pack_can_play() {
+        // Every phrase is a scripted line or an exercise name, about the exercise on screen.
+        let settings = Settings {
+            rounds: 2,
+            work_secs: 45,
+            ..Settings::default()
+        };
+        let (mut s, mut cues) = Session::start(Plan::from_settings(&settings));
+        cues.extend(s.toggle_pause());
+        cues.extend(s.toggle_pause());
+        let total = s.plan().total_secs();
+        cues.extend(run(&mut s, total + 1.0));
+        let mut keys = std::collections::BTreeSet::new();
+        for cue in &cues {
+            if let Cue::Say { utterance, .. } = cue {
+                assert!(!utterance.phrases.is_empty(), "{}", utterance.text);
+                for p in &utterance.phrases {
+                    assert!(p.exercise.is_some());
+                    assert!(
+                        p.key == voice::NAME || voice::line_by_key(p.key).is_some(),
+                        "unscripted {}",
+                        p.key
+                    );
+                    keys.insert(p.key);
+                }
+            }
+        }
+        for key in [
+            "get-ready-2-rounds",
+            "first-up",
+            "go",
+            "halfway",
+            "switch-sides",
+            "ten-seconds",
+            "three",
+            "rest",
+            "next-up",
+            "round-1-done",
+            "complete",
+            "resume",
+        ] {
+            assert!(keys.contains(key), "{key} never said");
+        }
     }
 
     #[test]

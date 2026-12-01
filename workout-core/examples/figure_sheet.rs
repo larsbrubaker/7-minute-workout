@@ -1,12 +1,13 @@
 //! Renders the exercise figures into a PNG contact sheet, for checking the animation by eye.
 //!
 //! - `figure_sheet OUT.png` — every exercise's keyframes, one row each.
+//! - `figure_sheet OUT.png --heroes` — every exercise's thumbnail pose, six to a row.
 //! - `figure_sheet OUT.png NAME` — one loop of the exercise whose name contains `NAME`
 //!   (case-insensitive), sampled at evenly spaced times, so the in-betweens the blending makes
 //!   are visible too (read left to right, top to bottom).
 
 use agg_gui::{Framebuffer, GfxCtx, Rect};
-use workout_core::exercises::{Exercise, EXERCISES};
+use workout_core::exercises::{Exercise, LIBRARY};
 use workout_core::figure::{motion, paint_scene, Skeleton};
 use workout_core::theme;
 
@@ -44,9 +45,16 @@ fn main() {
         .next()
         .unwrap_or_else(|| "figure_sheet.png".to_string());
     let (pixels, w, h) = match args.next() {
+        Some(flag) if flag == "--heroes" => {
+            let cells: Vec<_> = LIBRARY
+                .iter()
+                .map(|ex| (ex, motion(ex.id).hero_skeleton()))
+                .collect();
+            sheet(&cells, 6)
+        }
         Some(name) => {
             let needle = name.to_lowercase();
-            let ex = EXERCISES
+            let ex = LIBRARY
                 .iter()
                 .find(|e| e.name.to_lowercase().contains(&needle))
                 .unwrap_or_else(|| panic!("no exercise matches {name:?}"));
@@ -59,7 +67,7 @@ fn main() {
         }
         None => {
             let mut cells = Vec::new();
-            for ex in &EXERCISES {
+            for ex in &LIBRARY {
                 let m = motion(ex.id);
                 for col in 0..4 {
                     // Blank cells pad rows of exercises with fewer than four keys.

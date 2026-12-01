@@ -165,3 +165,45 @@ fn the_start_button_starts_a_workout() {
         .calls_starting("say! Get ready. First up: Jumping jacks.")
         .is_empty());
 }
+
+#[test]
+fn every_settings_tab_and_the_picker_paint() {
+    use workout_core::state::{Pick, SettingsTab};
+    use workout_core::voice::{SystemVoice, VoicePack};
+    for size in [PHONE, DESKTOP] {
+        let mut h = Harness::new(size);
+        h.state.go(Screen::Settings);
+        h.state.set_voice_packs(VoicePack::parse_index(
+            r#"{"packs":[{"id":"sam","name":"Sam","about":"Warm.","files":["go.mp3","oops.mp3"]}]}"#,
+        ));
+        h.state.set_system_voices(vec![SystemVoice {
+            name: "Ava - English (United States)".into(),
+            lang: "en-US".into(),
+        }]);
+        for tab in SettingsTab::ALL {
+            h.state.set_settings_tab(tab);
+            assert!(h.colour_count() > 10, "{tab:?} looks blank at {size:?}");
+            h.snapshot(&format!("settings-{}", tab.label().to_lowercase()));
+        }
+        h.state.set_settings_tab(SettingsTab::Routine);
+        h.state.open_picker(Some(Pick::Replace(1)));
+        assert!(h.colour_count() > 20, "the picker looks blank at {size:?}");
+        h.snapshot("settings-picker");
+    }
+}
+
+#[test]
+fn tapping_a_routine_exercise_opens_the_picker() {
+    use workout_core::state::Pick;
+    let mut h = Harness::new(PHONE);
+    h.state.go(Screen::Settings);
+    h.frame();
+    // Scan down the left of the page (the tiles' pictures) until a tap opens the picker:
+    // the first tile hit is exercise 1.
+    let mut y = 120.0;
+    while h.state.picking().is_none() && y < PHONE.height - TAB_BAR_HEIGHT {
+        h.click(60.0, y);
+        y += 8.0;
+    }
+    assert_eq!(h.state.picking(), Some(Pick::Replace(0)));
+}

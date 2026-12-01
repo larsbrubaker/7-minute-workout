@@ -40,9 +40,17 @@ pub mod fa {
     pub const TRASH: char = '\u{f1f8}';
     pub const BULLHORN: char = '\u{f0a1}';
     pub const CIRCLE_O_NOTCH: char = '\u{f1ce}';
+    pub const CHEVRON_UP: char = '\u{f077}';
+    pub const CHEVRON_DOWN: char = '\u{f078}';
+    pub const PLUS: char = '\u{f067}';
+    pub const MICROPHONE: char = '\u{f130}';
+    pub const CIRCLE_O: char = '\u{f10c}';
+    pub const DOT_CIRCLE_O: char = '\u{f192}';
+    pub const UNDO: char = '\u{f0e2}';
+    pub const EXCHANGE: char = '\u{f0ec}';
 
     /// Every code point above, for the coverage test.
-    pub const ALL: [char; 24] = [
+    pub const ALL: [char; 32] = [
         PLAY,
         PAUSE,
         STEP_FORWARD,
@@ -67,6 +75,14 @@ pub mod fa {
         TRASH,
         BULLHORN,
         CIRCLE_O_NOTCH,
+        CHEVRON_UP,
+        CHEVRON_DOWN,
+        PLUS,
+        MICROPHONE,
+        CIRCLE_O,
+        DOT_CIRCLE_O,
+        UNDO,
+        EXCHANGE,
     ];
 }
 

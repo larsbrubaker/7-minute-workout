@@ -1,6 +1,16 @@
-//! The Settings screen: coaching (voice, beeps, keep the screen awake, a voice test), timing
-//! (work, rest, get ready, rounds as segmented choices) and data (clear history, with a second
-//! tap to confirm). Every change saves at once through `AppState::update_settings`.
+//! The Settings screen: a tab strip (Routine, Timing, Voice, More) over the chosen tab's
+//! content. Every change saves at once through `AppState`.
+//!
+//! - Routine ([`routine`]) — the exercises of a round: change, add, move, remove, reset.
+//! - Timing (here) — work, rest, get ready and rounds as segmented choices.
+//! - Voice ([`voice`]) — voice and beep switches, and the coach's voice with previews.
+//! - More (here) — keep the screen awake, your data (clear history, second tap confirms).
+//!
+//! The tab strip and its content are a `Rebuilder` keyed on `AppState::detail_version`, so a
+//! tab switch or an edit rebuilds everything under the title.
+
+mod routine;
+mod voice;
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -12,10 +22,12 @@ use agg_gui::{
 };
 
 use crate::fonts::{fa, Fonts};
+use crate::plan::format_clock;
 use crate::settings::{
-    choice_index, Settings, GET_READY_CHOICES, REST_CHOICES, ROUND_CHOICES, WORK_CHOICES,
+    choice_index, Settings, GET_READY_CHOICES, REST_CHOICES, ROUND_BREAK_SECS, ROUND_CHOICES,
+    WORK_CHOICES,
 };
-use crate::state::AppState;
+use crate::state::{AppState, SettingsTab};
 use crate::theme;
 
 use super::home::{quiet_button_theme, scroll_page, section_label};
@@ -59,6 +71,29 @@ fn toggle(
             .with_v_anchor(VAnchor::CENTER)
             .on_change(move |on| s.update_settings(|st| set(st, on))),
     )
+}
+
+/// A small dim paragraph.
+fn note(fonts: &Fonts, text: &str) -> Box<dyn Widget> {
+    Box::new(
+        Label::new(text, Arc::clone(&fonts.ui))
+            .with_font_size(13.0)
+            .with_color(theme::TEXT_DIM)
+            .with_wrap(true)
+            .with_h_anchor(HAnchor::STRETCH)
+            .with_margin(Insets::from_sides(0.0, 0.0, 0.0, 10.0)),
+    )
+}
+
+/// A full-width quiet button.
+fn wide_button(fonts: &Fonts, label: String, on_click: impl FnMut() + 'static) -> Button {
+    Button::new(label, Arc::clone(&fonts.bold))
+        .with_font_size(15.0)
+        .with_theme(quiet_button_theme())
+        .with_h_anchor(HAnchor::STRETCH)
+        .with_min_size(Size::new(0.0, 48.0))
+        .with_margin(Insets::from_sides(0.0, 0.0, 0.0, 10.0))
+        .on_click(on_click)
 }
 
 /// A titled segmented control choosing one of `choices` seconds (or rounds).
@@ -124,54 +159,20 @@ fn clear_button(state: &AppState, fonts: &Fonts) -> Box<dyn Widget> {
     )
 }
 
-/// The Settings screen.
-pub fn build(state: &AppState, fonts: &Fonts) -> Box<dyn Widget> {
-    let title = LiveLabel::new(Arc::clone(&fonts.bold), 30.0, || "Settings".into())
-        .with_margin(Insets::from_sides(2.0, 0.0, 6.0, 8.0));
+/// The Timing tab.
+fn timing_tab(state: &AppState, fonts: &Fonts) -> FlexColumn {
     let s = state.clone();
-    let test = Button::new(
-        format!("{}  Test the voice", fa::BULLHORN),
-        Arc::clone(&fonts.bold),
-    )
-    .with_font_size(15.0)
-    .with_theme(quiet_button_theme())
-    .with_h_anchor(HAnchor::STRETCH)
-    .with_min_size(Size::new(0.0, 48.0))
-    .with_margin(Insets::from_sides(0.0, 0.0, 0.0, 6.0))
-    .on_click(move || s.test_voice());
-    let (s, f) = (state.clone(), fonts.clone());
-    let clear = Rebuilder::new(
-        {
-            let s = state.clone();
-            move || s.detail_version()
-        },
-        move || clear_button(&s, &f),
-    )
-    .with_h_anchor(HAnchor::STRETCH);
-
-    let mut column = FlexColumn::new()
-        .add(Box::new(title))
-        .add(section_label(fonts, "COACHING"))
-        .add(row(
-            fonts,
-            "Voice coach",
-            "Announces each exercise, counts down, calls halfway and switch sides.",
-            toggle(state, |s| s.voice, |s, v| s.voice = v),
-        ))
-        .add(row(
-            fonts,
-            "Beeps",
-            "A tick on the last three seconds and a tone at each start.",
-            toggle(state, |s| s.beeps, |s, v| s.beeps = v),
-        ))
-        .add(row(
-            fonts,
-            "Keep screen awake",
-            "Stops your phone from sleeping during a workout.",
-            toggle(state, |s| s.keep_awake, |s, v| s.keep_awake = v),
-        ))
-        .add(Box::new(test))
-        .add(section_label(fonts, "TIMING"))
+    let total = LiveLabel::new(Arc::clone(&fonts.ui), 14.0, move || {
+        let n = s.settings().routine.len();
+        format!(
+            "{n} exercises · {} in all",
+            format_clock(s.plan().total_secs())
+        )
+    })
+    .with_color(|| theme::TEXT_DIM)
+    .with_margin(Insets::from_sides(0.0, 0.0, 0.0, 16.0));
+    FlexColumn::new()
+        .add(Box::new(total))
         .add(choice(
             state,
             fonts,
@@ -208,17 +209,25 @@ pub fn build(state: &AppState, fonts: &Fonts) -> Box<dyn Widget> {
             |s| s.rounds,
             |s, v| s.rounds = v,
         ))
+        .add(note(
+            fonts,
+            &format!("With more than one round, there is a {ROUND_BREAK_SECS}-second break between rounds."),
+        ))
+}
+
+/// The More tab.
+fn more_tab(state: &AppState, fonts: &Fonts) -> FlexColumn {
+    let mut column = FlexColumn::new()
+        .add(row(
+            fonts,
+            "Keep screen awake",
+            "Stops your phone from sleeping during a workout.",
+            toggle(state, |s| s.keep_awake, |s, v| s.keep_awake = v),
+        ))
         .add(section_label(fonts, "YOUR DATA"))
-        .add(Box::new(
-            Label::new(
-                "Your history stays in this browser on this device. Nothing is sent anywhere.",
-                Arc::clone(&fonts.ui),
-            )
-            .with_font_size(13.0)
-            .with_color(theme::TEXT_DIM)
-            .with_wrap(true)
-            .with_h_anchor(HAnchor::STRETCH)
-            .with_margin(Insets::from_sides(0.0, 0.0, 0.0, 10.0)),
+        .add(note(
+            fonts,
+            "Your history and settings stay in this browser on this device. Nothing is sent anywhere.",
         ));
     if let Some(err) = state.load_error() {
         column = column.add(Box::new(
@@ -233,7 +242,7 @@ pub fn build(state: &AppState, fonts: &Fonts) -> Box<dyn Widget> {
             .with_margin(Insets::from_sides(0.0, 0.0, 0.0, 10.0)),
         ));
     }
-    column = column.add(Box::new(clear)).add(Box::new(
+    column.add(clear_button(state, fonts)).add(Box::new(
         Label::new(
             "7 Minute Workout · built in Rust on agg-gui",
             Arc::clone(&fonts.ui),
@@ -241,6 +250,61 @@ pub fn build(state: &AppState, fonts: &Fonts) -> Box<dyn Widget> {
         .with_font_size(12.0)
         .with_color(theme::TEXT_FAINT)
         .with_margin(Insets::from_sides(0.0, 0.0, 24.0, 0.0)),
-    ));
-    scroll_page(column)
+    ))
+}
+
+/// The tab strip and the content of the tab `state` is on. Both rebuild together, so the
+/// strip always shows the tab whose content is below it.
+fn tab_content(state: &AppState, fonts: &Fonts) -> Box<dyn Widget> {
+    let current = SettingsTab::ALL
+        .iter()
+        .position(|&t| t == state.settings_tab())
+        .unwrap_or(0);
+    let labels: Vec<String> = SettingsTab::ALL
+        .iter()
+        .map(|t| t.label().to_string())
+        .collect();
+    let s = state.clone();
+    let tabs = SegmentedControl::new(labels, Rc::new(Cell::new(current)), Arc::clone(&fonts.bold))
+        .with_font_size(15.0)
+        .with_h_anchor(HAnchor::STRETCH)
+        .with_min_size(Size::new(0.0, 42.0))
+        .with_margin(Insets::from_sides(0.0, 0.0, 0.0, 18.0))
+        .on_change(move |i| {
+            if let Some(&tab) = SettingsTab::ALL.get(i) {
+                s.set_settings_tab(tab);
+            }
+        });
+    let column = match state.settings_tab() {
+        SettingsTab::Routine => routine::build(state, fonts),
+        SettingsTab::Timing => timing_tab(state, fonts),
+        SettingsTab::Voice => voice::build(state, fonts),
+        SettingsTab::More => more_tab(state, fonts),
+    };
+    Box::new(
+        FlexColumn::new()
+            .with_h_anchor(HAnchor::STRETCH)
+            .add(Box::new(tabs))
+            .add(Box::new(column.with_h_anchor(HAnchor::STRETCH))),
+    )
+}
+
+/// The Settings screen.
+pub fn build(state: &AppState, fonts: &Fonts) -> Box<dyn Widget> {
+    let title = LiveLabel::new(Arc::clone(&fonts.bold), 30.0, || "Settings".into())
+        .with_margin(Insets::from_sides(2.0, 0.0, 6.0, 12.0));
+    let (s, f) = (state.clone(), fonts.clone());
+    let content = Rebuilder::new(
+        {
+            let s = state.clone();
+            move || s.detail_version()
+        },
+        move || tab_content(&s, &f),
+    )
+    .with_h_anchor(HAnchor::STRETCH);
+    scroll_page(
+        FlexColumn::new()
+            .add(Box::new(title))
+            .add(Box::new(content)),
+    )
 }

@@ -6,7 +6,7 @@
 use std::path::Path;
 
 use agg_gui::{Framebuffer, GfxCtx, Rect};
-use workout_core::exercises::{ExerciseId, EXERCISES};
+use workout_core::exercises::ExerciseId;
 use workout_core::figure::{motion, paint_scene, FigureStyle};
 use workout_core::theme;
 
@@ -17,10 +17,7 @@ fn icon(size: u32) -> Vec<u8> {
         // Full bleed, so the 512 px icon also works as a maskable icon.
         ctx.clear(theme::WORK);
         let s = f64::from(size);
-        let ex = EXERCISES
-            .iter()
-            .find(|e| e.id == ExerciseId::JumpingJacks)
-            .expect("jumping jacks is in the circuit");
+        let ex = ExerciseId::JumpingJacks.info();
         let m = motion(ex.id);
         let style = FigureStyle {
             shirt: theme::BG,
