@@ -66,8 +66,10 @@ pub(super) fn plie_squats() -> Motion {
         hip: V2::new(0.0, hip_y),
         torso: 90.0,
         head: 0.0,
-        near_arm: ik(0.14, hip_y + 0.08, 1.0),
-        far_arm: ik(-0.14, hip_y + 0.08, -1.0),
+        // Drawn out by the front view's shoulder width (render.rs), so the hands land on
+        // the hips about 0.14 either side of the middle.
+        near_arm: ik(0.035, hip_y + 0.08, 1.0),
+        far_arm: ik(-0.035, hip_y + 0.08, -1.0),
         near_leg: ik(0.36, F, 1.0),
         far_leg: ik(-0.36, F, -1.0),
         // Toes turned out (seen from the front, a foot turned out just looks shorter).
@@ -107,12 +109,26 @@ pub(super) fn burpees() -> Motion {
         far_foot: Some(-40.0),
         ..crouch
     };
+    // Standing up out of the crouch, arms swinging forward (so the hands come up in front of
+    // the body, not through it, on the way to the jump).
+    let rise = Pose {
+        hip: V2::new(0.0, 0.72),
+        torso: 82.0,
+        head: 0.0,
+        near_arm: fk(-35.0, -25.0),
+        far_arm: fk(-30.0, -20.0),
+        near_leg: ik(0.03, F, 1.0),
+        far_leg: ik(-0.03, F, 1.0),
+        near_foot: Some(0.0),
+        far_foot: Some(0.0),
+    };
     let jump = Pose {
         hip: V2::new(0.0, 1.0),
         torso: 90.0,
         head: 0.0,
-        near_arm: fk(88.0, 90.0),
-        far_arm: fk(92.0, 94.0),
+        // Reaching up and a little forward, so the arms clear the head side on.
+        near_arm: fk(70.0, 76.0),
+        far_arm: fk(74.0, 80.0),
         near_leg: fk(-88.0, -92.0),
         far_leg: fk(-93.0, -95.0),
         near_foot: Some(-50.0),
@@ -125,12 +141,13 @@ pub(super) fn burpees() -> Motion {
             key(kick, 0.0, 0.13),
             key(plank, 0.15, 0.13),
             key(kick, 0.0, 0.14),
-            key(crouch, 0.05, 0.3),
+            key(crouch, 0.05, 0.15),
+            key(rise, 0.0, 0.15),
             key(jump, 0.05, 0.3),
         ],
         view: View::Side,
         // The jump: the plank alone would read as a push-up.
-        hero: 6,
+        hero: 7,
     }
 }
 

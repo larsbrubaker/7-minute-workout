@@ -52,6 +52,8 @@ struct Snapshot {
     number: usize,
     count: usize,
     paused: bool,
+    /// Where the figure is in its motion (`Session::figure_time`).
+    figure_t: f64,
     mirror: bool,
     /// Per exercise segment: (completed, is current, fraction done).
     strip: Vec<(bool, bool, f64)>,
@@ -85,6 +87,7 @@ fn snapshot(s: &Session) -> Snapshot {
         number: s.exercise_number().min(s.plan().exercise_count()),
         count: s.plan().exercise_count(),
         paused: s.is_paused(),
+        figure_t: s.figure_time(),
         mirror: seg.is_exercise() && ex.switch_sides && s.fraction() >= 0.5,
         strip,
     }
@@ -98,8 +101,6 @@ pub struct WorkoutView {
     state: AppState,
     fonts: Fonts,
     motion: Option<(crate::exercises::ExerciseId, Motion)>,
-    anim_t: f64,
-    last_paint: Option<Instant>,
 }
 
 impl WorkoutView {
@@ -113,15 +114,12 @@ impl WorkoutView {
             state,
             fonts,
             motion: None,
-            anim_t: 0.0,
-            last_paint: None,
         }
     }
 
     fn motion_for(&mut self, id: crate::exercises::ExerciseId) -> &Motion {
         if self.motion.as_ref().map(|(m, _)| *m) != Some(id) {
             self.motion = Some((id, motion(id)));
-            self.anim_t = 0.0;
         }
         // Just set above.
         &self.motion.as_ref().expect("motion cached").1
@@ -296,13 +294,7 @@ impl Widget for WorkoutView {
         let Some(snap) = self.state.with_session(snapshot) else {
             return;
         };
-        let dt = self
-            .last_paint
-            .map(|l| now.saturating_duration_since(l).as_secs_f64().min(0.1))
-            .unwrap_or(0.0);
-        self.last_paint = Some(now);
         if !snap.paused {
-            self.anim_t += dt;
             request_draw();
         }
 
@@ -337,11 +329,11 @@ impl Widget for WorkoutView {
         let compact = h < 620.0;
         let heading_bottom = self.paint_heading(ctx, &snap, x0, info_cy - 18.0, content_w, compact);
 
-        let color = phase_color(snap.kind);
-        let style = theme::figure_style(color);
+        // The figure keeps one look in every phase (the ring and pill show the phase).
+        let style = theme::figure_style(theme::WORK);
         let exercise = snap.exercise;
         let mirror = snap.mirror;
-        let anim_t = self.anim_t;
+        let figure_t = snap.figure_t;
         let body = Rect::new(x0, 8.0, content_w, (heading_bottom - 16.0).max(40.0));
         let (figure_rect, ring) = if wide {
             let ring_r = (body.height * 0.36).min(body.width * 0.17);
@@ -371,7 +363,7 @@ impl Widget for WorkoutView {
         // Figure card.
         fill_round_rect(ctx, figure_rect, 20.0, theme::CARD);
         let m = self.motion_for(snap.id);
-        let skeleton = m.sample(anim_t);
+        let skeleton = m.sample(figure_t);
         paint_scene(
             ctx,
             figure_rect,

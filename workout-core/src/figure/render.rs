@@ -69,6 +69,45 @@ fn chair_for(id: ExerciseId) -> Option<((f64, f64), bool)> {
 const CHAIR_BACK: f64 = 0.44;
 /// Half the length of a dumbbell's handle and plates.
 const DUMBBELL_HALF: f64 = 0.11;
+/// Seen from the front, how far each shoulder sits from the torso's centre line.
+const FRONT_SHOULDER: f64 = 0.105;
+/// Seen from the front, how far each hip joint sits from the centre line.
+const FRONT_HIP: f64 = 0.055;
+
+/// How far the near side's arm and leg move out from the centre line on screen (the far side
+/// moves the opposite way). The skeleton roots every limb on the centre line, which is right
+/// side on; from the front an upright figure's arms hang beside the torso, not through it, so
+/// they move out to the shoulders and the legs to the hips. A figure lying down in the front
+/// view (the side plank) has its limbs stacked toward the camera, so it stays as it is.
+pub fn front_spread(s: &Skeleton, view: View) -> (V2, V2) {
+    if view != View::Front {
+        return (V2::default(), V2::default());
+    }
+    let up = s.neck.minus(s.hip);
+    let len = up.len().max(1e-9);
+    let tilt = (up.angle() - 90.0).abs();
+    if tilt > 30.0 {
+        return (V2::default(), V2::default());
+    }
+    // Perpendicular to the torso, toward the near side (+x when upright).
+    let out = V2::new(up.y / len, -up.x / len);
+    (out.scale(FRONT_SHOULDER), out.scale(FRONT_HIP))
+}
+
+/// `s` with each side's arm and leg moved out by [`front_spread`].
+pub fn spread_skeleton(s: &Skeleton, view: View) -> Skeleton {
+    let (arm, leg) = front_spread(s, view);
+    let mut out = *s;
+    for (side, sign) in [(&mut out.near, 1.0), (&mut out.far, -1.0)] {
+        let (a, l) = (arm.scale(sign), leg.scale(sign));
+        side.elbow = side.elbow.plus(a);
+        side.hand = side.hand.plus(a);
+        side.knee = side.knee.plus(l);
+        side.ankle = side.ankle.plus(l);
+        side.toe = side.toe.plus(l);
+    }
+    out
+}
 const WALL_TOP: f64 = 1.75;
 
 /// Everything the illustration of `ex` ever covers: the figure through its whole motion, the
@@ -81,6 +120,7 @@ pub fn scene_bounds(ex: &Exercise, motion: &Motion) -> WorldBox {
         LIMB_RADIUS
     };
     for s in motion.samples(32) {
+        let s = spread_skeleton(&s, motion.view);
         for p in s.points() {
             b.include(p, LIMB_RADIUS);
         }
@@ -276,7 +316,13 @@ fn paint_limbs(
     style: &FigureStyle,
     dumbbells: bool,
 ) {
-    let side = if near { &s.near } else { &s.far };
+    // From the front, limbs hang from the shoulders and hips beside the torso.
+    let (arm, leg) = front_spread(s, view);
+    let sign = if near { 1.0 } else { -1.0 };
+    let shoulder = s.shoulder.plus(arm.scale(sign));
+    let hip = s.hip.plus(leg.scale(sign));
+    let spread = spread_skeleton(s, view);
+    let side = if near { &spread.near } else { &spread.far };
     let dim = if near || view == View::Front {
         0.0
     } else {
@@ -289,12 +335,12 @@ fn paint_limbs(
     let foot_len = if view == View::Front { 0.55 } else { 1.0 };
     let r = LIMB_RADIUS;
     // Leg.
-    bone(ctx, fit, s.hip, side.knee, r * 1.25, shorts);
+    bone(ctx, fit, hip, side.knee, r * 1.25, shorts);
     bone(ctx, fit, side.knee, side.ankle, r, skin);
     let toe = side.ankle.lerp(side.toe, foot_len);
     bone(ctx, fit, side.ankle, toe, r * 0.95, shoes);
     // Arm.
-    bone(ctx, fit, s.shoulder, side.elbow, r * 1.05, shirt);
+    bone(ctx, fit, shoulder, side.elbow, r * 1.05, shirt);
     bone(ctx, fit, side.elbow, side.hand, r * 0.85, skin);
     if dumbbells {
         let plate = shade(Color::from_rgb8(0xa3, 0xad, 0xbd), dim);
@@ -395,4 +441,53 @@ pub fn paint_scene(
     bone(ctx, &fit, waist, skeleton.neck, TORSO_RADIUS, style.shirt);
     paint_head(ctx, &fit, skeleton, motion.view, style);
     paint_limbs(ctx, &fit, skeleton, true, motion.view, style, dumbbells);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::exercises::LIBRARY;
+    use crate::figure::motion;
+
+    #[test]
+    fn front_view_arms_hang_beside_the_torso_not_through_it() {
+        // Every upright front-view frame: each elbow and hand sits outside the torso's edge,
+        // on its own side. (Rooted on the centre line, hanging arms were once drawn over the
+        // body.)
+        for ex in &LIBRARY {
+            let m = motion(ex.id);
+            if m.view != View::Front {
+                continue;
+            }
+            for (i, s) in m.samples(48).iter().enumerate() {
+                if (s.neck.minus(s.hip).angle() - 90.0).abs() > 30.0 {
+                    continue;
+                }
+                let spread = spread_skeleton(s, m.view);
+                let mid = s.shoulder.x;
+                for (p, what) in [(spread.near.elbow, "elbow"), (spread.near.hand, "hand")] {
+                    assert!(
+                        p.x - mid >= TORSO_RADIUS,
+                        "{}: right {what} inside the body at sample {i}",
+                        ex.name
+                    );
+                }
+                for (p, what) in [(spread.far.elbow, "elbow"), (spread.far.hand, "hand")] {
+                    assert!(
+                        mid - p.x >= TORSO_RADIUS,
+                        "{}: left {what} inside the body at sample {i}",
+                        ex.name
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn side_view_and_lying_figures_are_not_spread() {
+        let s = motion(crate::exercises::ExerciseId::Squats).hero_skeleton();
+        assert_eq!(spread_skeleton(&s, View::Side), s);
+        let lying = motion(crate::exercises::ExerciseId::SidePlank).hero_skeleton();
+        assert_eq!(spread_skeleton(&lying, View::Front), lying);
+    }
 }

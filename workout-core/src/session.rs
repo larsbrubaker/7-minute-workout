@@ -160,6 +160,16 @@ impl Session {
     pub fn elapsed(&self) -> f64 {
         self.elapsed
     }
+    /// Seconds into the featured exercise's motion: the exercise's own clock while it runs, so
+    /// the figure starts moving when the timer does and freezes on pause; 0 (its starting pose)
+    /// while getting ready or resting, so it waits instead of demonstrating ahead of time.
+    pub fn figure_time(&self) -> f64 {
+        if self.segment().is_exercise() {
+            self.elapsed
+        } else {
+            0.0
+        }
+    }
     /// Seconds left in the current segment.
     pub fn remaining(&self) -> f64 {
         (self.segment().duration - self.elapsed).max(0.0)
@@ -654,6 +664,27 @@ mod tests {
         ] {
             assert!(keys.contains(key), "{key} never said");
         }
+    }
+
+    #[test]
+    fn the_figure_moves_only_while_an_exercise_runs() {
+        let (mut s, _) = classic();
+        // Getting ready: the figure holds its starting pose.
+        run(&mut s, 5.0);
+        assert_eq!(s.figure_time(), 0.0);
+        // The exercise starts: the figure's clock is the exercise's own.
+        run(&mut s, 5.0 + 2.0);
+        assert!(s.segment().is_exercise());
+        assert!((s.figure_time() - 2.0).abs() < 0.05, "{}", s.figure_time());
+        // Paused: it freezes.
+        s.toggle_pause();
+        s.advance(3.0);
+        assert!((s.figure_time() - 2.0).abs() < 0.05);
+        s.toggle_pause();
+        // Resting before the next exercise: still again.
+        run(&mut s, 28.0 + 2.0);
+        assert!(!s.segment().is_exercise());
+        assert_eq!(s.figure_time(), 0.0);
     }
 
     #[test]
