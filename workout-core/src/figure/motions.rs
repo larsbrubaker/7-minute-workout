@@ -291,6 +291,28 @@ mod tests {
     }
 
     #[test]
+    fn the_rotation_arm_swings_up_without_folding() {
+        // Rotating into the side plank, the free arm swings up in an arc. Blending its planted
+        // hand straight from the floor to overhead once dragged the hand past the shoulder,
+        // folding the arm and snapping it straight again: a visible pop.
+        let m = motion(ExerciseId::PushUpRotation);
+        let mut lifted = 0;
+        for (i, s) in m.samples(240).iter().enumerate() {
+            // A planted hand bends the arm in the push-up itself; only the free arm must not fold.
+            if s.near.hand.y < F + 0.02 {
+                continue;
+            }
+            lifted += 1;
+            let reach = s.near.hand.minus(s.shoulder).len();
+            assert!(
+                reach > 0.5,
+                "the free arm folds to {reach:.2} at sample {i}"
+            );
+        }
+        assert!(lifted > 20, "the arm never lifts");
+    }
+
+    #[test]
     fn planted_hands_stay_put_through_a_push_up() {
         let m = motion(ExerciseId::PushUps);
         for s in m.samples(30) {

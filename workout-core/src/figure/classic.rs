@@ -332,6 +332,16 @@ pub(super) fn lunges() -> Motion {
 
 pub(super) fn push_up_rotation() -> Motion {
     let top = push_up_top();
+    // The same top, with the planted arm given as joint angles instead of a hand target: from
+    // here the arm swings up to the rotation as an arc. (Blending the hand target straight from
+    // the floor to overhead drags it past the shoulder, folding the arm and snapping it back.)
+    let solved = top.solve();
+    let upper = solved.near.elbow.minus(solved.shoulder).angle();
+    let lower = solved.near.hand.minus(solved.near.elbow).angle();
+    let top_swing = Pose {
+        near_arm: fk(upper, lower),
+        ..top
+    };
     let rotate = Pose {
         hip: V2::new(0.0, 0.48),
         torso: 22.0,
@@ -343,11 +353,14 @@ pub(super) fn push_up_rotation() -> Motion {
         keys: vec![
             key(top, 0.1, 0.55),
             key(push_up_bottom(), 0.05, 0.55),
-            key(top, 0.05, 0.5),
+            // Identical pictures: the hand stays planted while the arm changes how it is posed.
+            key(top, 0.05, 0.0),
+            key(top_swing, 0.0, 0.5),
             key(rotate, 0.45, 0.5),
+            key(top_swing, 0.0, 0.0),
         ],
         view: View::Side,
-        hero: 3,
+        hero: 4,
     }
 }
 
