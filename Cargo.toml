@@ -26,7 +26,7 @@ keywords = ["workout", "fitness", "timer", "wasm", "agg-gui"]
 categories = ["gui", "wasm"]
 
 [workspace.dependencies]
-agg-gui = "0.7"
+agg-gui = "0.8.2"
 # Turn-key browser shell, a path dependency on the sibling agg-gui checkout (CI clones it there).
 agg-gui-web-shell = { path = "../agg-gui/agg-gui-web-shell" }
 # `Instant` that works on wasm32 (std's panics there); a re-export of std natively.
