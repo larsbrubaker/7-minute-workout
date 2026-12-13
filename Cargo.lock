@@ -45,8 +45,9 @@ dependencies = [
 
 [[package]]
 name = "agg-gui"
-version = "0.8.2"
+version = "0.9.0"
 dependencies = [
+ "agg-path-edit",
  "agg-rust",
  "base64 0.22.1",
  "bevy_reflect",
@@ -60,6 +61,7 @@ dependencies = [
  "qrcodegen",
  "rustls-rustcrypto",
  "rustybuzz",
+ "svgtypes",
  "tess2-rust",
  "ttf-parser",
  "ureq 3.6.0",
@@ -72,7 +74,7 @@ dependencies = [
 
 [[package]]
 name = "agg-gui-web-shell"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "agg-gui",
  "agg-gui-wgpu",
@@ -88,7 +90,7 @@ dependencies = [
 
 [[package]]
 name = "agg-gui-wgpu"
-version = "0.10.1"
+version = "0.11.0"
 dependencies = [
  "agg-gui",
  "agg-rust",
@@ -98,6 +100,10 @@ dependencies = [
  "web-time",
  "wgpu",
 ]
+
+[[package]]
+name = "agg-path-edit"
+version = "0.1.0"
 
 [[package]]
 name = "agg-rust"
@@ -4209,7 +4215,3 @@ dependencies = [
  "quote",
  "syn 2.0.119",
 ]
-
-[[patch.unused]]
-name = "agg-gui-shell"
-version = "0.10.1"
