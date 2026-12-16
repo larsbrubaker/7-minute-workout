@@ -12,6 +12,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y libasound2-dev
 
       # Sibling agg-gui checkout: Cargo.toml patches agg-gui to `../agg-gui/agg-gui` and the web
       # shell is a path dependency there. agg-gui path-depends on agg-rust and tess2-rust.
@@ -29,7 +30,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
 
       - name: cargo fmt --check
-        run: cargo fmt --package workout-core --package workout-web -- --check
+        run: cargo fmt --package workout-core --package workout-web --package workout-native -- --check
 
       - name: cargo clippy
         run: cargo clippy --workspace --all-targets -- -D warnings

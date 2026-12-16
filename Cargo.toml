@@ -1,16 +1,15 @@
-# 7-Minute Workout workspace: a browser workout timer built on agg-gui (see CLAUDE.md).
+# 7-Minute Workout workspace: a desktop and browser workout timer built on agg-gui (see CLAUDE.md).
 #
 # - workout-core (rlib)   everything testable: exercises, the timed plan, the session runner and
 #                         its voice cues, history and stats, the figure animations and widgets.
 # - workout-web  (cdylib) the browser shell (agg-gui-web-shell): speech, beeps, wake lock,
 #                         localStorage and the local clock.
 #
-# The app is browser-only. workout-web is a member (so clippy/fmt cover it) but not a default
-# member: it only does something on wasm32, and `cargo test` should run the core's tests.
+# - workout-native (bin) desktop window, audio, local storage and display wake lock.
 [workspace]
 resolver = "2"
-members = ["workout-core", "workout-web"]
-default-members = ["workout-core"]
+members = ["workout-core", "workout-native", "workout-web"]
+default-members = ["workout-core", "workout-native"]
 
 [workspace.package]
 version = "0.1.0"

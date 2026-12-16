@@ -1,0 +1,25 @@
+# Native window, storage and audio for the shared workout UI.
+[package]
+name = "workout-native"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "workout"
+path = "src/main.rs"
+
+[dependencies]
+workout-core = { path = "../workout-core" }
+agg-gui-shell = { path = "../../agg-gui/agg-gui-shell" }
+chrono = "0.4"
+dirs = "6"
+fastrand = "2"
+image = { version = "0.25", default-features = false, features = ["png"] }
+keepawake = "0.6"
+rodio = { version = "0.17.3", default-features = false, features = ["symphonia-mp3"] }
+tempfile = "3"
+
+[build-dependencies]
+serde_json.workspace = true

@@ -2,12 +2,23 @@
 
 [![7 Minute Workout](readme_hero.png)](https://larsbrubaker.github.io/7-minute-workout/)
 
-The classic 7-minute workout as a web app for your phone or desktop: twelve exercises (or your
+The classic 7-minute workout on your phone or desktop: twelve exercises (or your
 own routine), 30 seconds each with 10 seconds of rest, a voice coach, animated pictures of every exercise, and a
 history calendar of the days you worked out.
 
 **[Open the app](https://larsbrubaker.github.io/7-minute-workout/)** — on a phone, use "Add to
 Home Screen" to keep it one tap away.
+
+## Desktop
+
+Choose **Install** on the 7-Minute Workout card in [Rust Apps Launcher](https://github.com/larsbrubaker/Launcher/releases/latest)
+0.1.8 or later, or download the [macOS, Windows or Linux package](https://github.com/larsbrubaker/7-minute-workout/releases/latest).
+The desktop app includes the four recorded coaches for offline use. On Linux, install
+`espeak` for optional system speech. Settings and history live in `7MinuteWorkout/history.json`
+under the user's local application data directory.
+
+From the sibling checkouts described below, run `cargo run -p workout-native`.
+Linux builds need ALSA development headers (`libasound2-dev` on Ubuntu).
 
 ## Features
 
@@ -28,13 +39,13 @@ Home Screen" to keep it one tap away.
 - **Big, glanceable timer**: a colour per phase (get ready, work, rest), a countdown ring and a
   progress strip of every exercise. Pause, skip back or forward, or end early.
 - **History**: workouts, current and best streak, active time, a month calendar (tap a day for
-  its workouts) and your recent sessions. Kept in your browser on your device only.
+  its workouts) and your recent sessions. Saved locally, separately for the desktop app and browser.
 - **Settings**, in tabs: the routine; exercise and rest length, get-ready time and 1–3 rounds;
   the coach's voice and beeps; keeping the screen awake and your data.
 
 ## Built with
 
-Rust, compiled to WebAssembly, with every pixel drawn by
+Rust, built for desktop and WebAssembly, with every pixel drawn by
 [agg-gui](https://github.com/larsbrubaker/agg-gui). The exercise figure is a small 2D skeleton
 with keyframed motions — the groundwork for a 3D model that demonstrates each move.
 

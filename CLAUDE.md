@@ -1,11 +1,10 @@
 # 7-Minute Workout — working charter
 
-A browser workout coach for phone and desktop: the classic 12-exercise, 7-minute circuit (or a
+A workout coach for phone and desktop: the classic 12-exercise, 7-minute circuit (or a
 routine the user builds from a 26-exercise library) with a voice coach (speech synthesis or a
-recorded voice pack), beeps, animated exercise pictures, and a history calendar kept in the
-browser.
-Built on agg-gui and shipped as WebAssembly on GitHub Pages. There is no native app: run it in
-a local browser (`bun run dev` in `web/`) to try changes.
+recorded voice pack), beeps, animated exercise pictures, and a history calendar saved locally.
+Built on agg-gui and shipped for desktop and WebAssembly. Run `cargo run -p workout-native`
+to try the desktop app, or `bun run dev` in `web/` for the browser. Both use the same core.
 
 ## The pillars
 
@@ -42,6 +41,7 @@ workout-core/   rlib, everything testable (see src/lib.rs for the module map)
   tests/ui.rs     headless UI tests (WORKOUT_SNAPSHOT_DIR=dir writes PNGs of each screen)
   examples/       figure_sheet (keyframes, --heroes, or one exercise's loop as a PNG),
                   make_icons (web/public icons), voice_script (voices/SCRIPT.md + .csv)
+workout-native/ desktop Platform (embedded MP3 coaches, speech, tones, wake lock, history)
 workout-web/    cdylib: the browser Platform (speechSynthesis, Web Audio beeps and voice-pack
                 playback, wake lock, localStorage, Date), ?demo history, pause when hidden
 web/            index.html + vite bootstrap + manifest (installable on a phone home screen)
@@ -58,7 +58,7 @@ web/            index.html + vite bootstrap + manifest (installable on a phone h
 cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 cargo clippy -p workout-web --target wasm32-unknown-unknown -- -D warnings
-cargo fmt --package workout-core --package workout-web
+cargo fmt --package workout-core --package workout-web --package workout-native
 wasm-pack build workout-web --target web --out-dir ../web/public/pkg --no-typescript --dev
 cd web && bun install && bun run dev      # http://localhost:5173 (and your LAN IP for a phone)
 ```

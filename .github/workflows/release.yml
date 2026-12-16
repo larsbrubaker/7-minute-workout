@@ -1,0 +1,31 @@
+# Release builds of 7MinuteWorkout, through the rust-apps family's shared release workflow in
+# NativeInstaller: a Linux tar.gz, a Windows zip and setup exe, and a macOS universal zip.
+#
+# A tag `v*` (matching the workspace version) builds everything and publishes a GitHub Release.
+# A manual run (workflow_dispatch) only builds the packages and keeps them as workflow artifacts.
+#
+# The uninstall GUID identifies 7MinuteWorkout's install on every PC: it must never change.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    uses: larsbrubaker/NativeInstaller/.github/workflows/rust-app-release.yml@main
+    with:
+      name: 7MinuteWorkout
+      id: 7-minute-workout
+      package: workout-native
+      bin: workout
+      linux-packages: libasound2-dev
+      siblings: agg-gui agg-rust tess2-rust
+      ico: assets/workout.ico
+      png: web/public/icon-512.png
+      uninstall-guid: "{72ABB1D8-95A8-490D-AE27-3E9B21E657B7}"
+      macos-category: public.app-category.healthcare-fitness

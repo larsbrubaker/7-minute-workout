@@ -8,7 +8,7 @@ cargo test --workspace --quiet
 if ($LASTEXITCODE -ne 0) { $failed = $true }
 
 Write-Host "==> cargo fmt --check" -ForegroundColor Cyan
-cargo fmt --package workout-core --package workout-web -- --check
+cargo fmt --package workout-core --package workout-web --package workout-native -- --check
 if ($LASTEXITCODE -ne 0) { $failed = $true }
 
 Write-Host "==> cargo clippy" -ForegroundColor Cyan
