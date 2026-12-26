@@ -1,5 +1,5 @@
-//! The home screen: a greeting header with the streak and this week's days, the big Start
-//! button with the plan's length, and the exercises of the routine with their pictures.
+//! The home screen: a greeting header with the streak and this week's days, the athlete going
+//! through the routine (`hero.rs`), the big Start button with the plan's length, and the exercises of the routine with their pictures.
 
 use std::sync::Arc;
 
@@ -389,7 +389,7 @@ pub fn build(state: &AppState, fonts: &Fonts) -> Box<dyn Widget> {
     .with_theme(accent_button_theme())
     .with_h_anchor(HAnchor::STRETCH)
     .with_min_size(Size::new(0.0, 64.0))
-    .with_margin(Insets::from_sides(0.0, 0.0, 18.0, 8.0))
+    .with_margin(Insets::from_sides(0.0, 0.0, 14.0, 8.0))
     .on_click(move || s.start_workout());
     let s = state.clone();
     let summary = LiveLabel::new(Arc::clone(&fonts.ui), 14.0, move || {
@@ -419,6 +419,10 @@ pub fn build(state: &AppState, fonts: &Fonts) -> Box<dyn Widget> {
     };
     let mut column = FlexColumn::new()
         .add(Box::new(header))
+        .add(Box::new(super::hero::RoutineHero::new(
+            fonts.clone(),
+            &settings.routine,
+        )))
         .add(Box::new(start))
         .add(Box::new(summary))
         .add(section_label(fonts, heading));

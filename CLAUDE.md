@@ -2,7 +2,8 @@
 
 A workout coach for phone and desktop: the classic 12-exercise, 7-minute circuit (or a
 routine the user builds from a 26-exercise library) with a voice coach (speech synthesis or a
-recorded voice pack), beeps, animated exercise pictures, and a history calendar saved locally.
+recorded voice pack), beeps, animated exercise pictures, and a history calendar saved locally
+(or in the player's account, on a site that has accounts).
 Built on agg-gui and shipped for desktop and WebAssembly. Run `cargo run -p workout-native`
 to try the desktop app, or `bun run dev` in `web/` for the browser. Both use the same core.
 
@@ -34,13 +35,16 @@ workout-core/   rlib, everything testable (see src/lib.rs for the module map)
   src/session.rs  the running workout and the coach's cues (utterances, beeps)
   src/voice/      the coach's lines, voice packs (takes, per-exercise lines, funny takes),
                   coach picking by gender/accent; script.rs writes the actors' script
+  src/sync.rs     account sync: the messages and the merge rules (pure)
   src/state/      AppState: screens, session, settings, history; coach.rs (voices),
-                  routine.rs (routine editing, Settings tabs)
-  src/figure/     2D skeleton (FK + IK), motions (classic.rs, extras.rs), renderer
+                  routine.rs (routine editing, Settings tabs), sync.rs (the account)
+  src/figure/     2D skeleton (FK + IK), motions (classic.rs, extras.rs), renderer:
+                  render.rs (scene, room), body.rs (the athlete), brush.rs (shaded shapes)
   src/ui/         screens: home, workout, complete, history, settings/ (tabs), tab bar
   tests/ui.rs     headless UI tests (WORKOUT_SNAPSHOT_DIR=dir writes PNGs of each screen)
   examples/       figure_sheet (keyframes, --heroes, or one exercise's loop as a PNG),
-                  make_icons (web/public icons), voice_script (voices/SCRIPT.md + .csv)
+                  figure_time (paint cost), make_icons (web/public icons),
+                  voice_script (voices/SCRIPT.md + .csv)
 workout-native/ desktop Platform (embedded MP3 coaches, speech, tones, wake lock, history)
 workout-web/    cdylib: the browser Platform (speechSynthesis, Web Audio beeps and voice-pack
                 playback, wake lock, localStorage, Date), ?demo history, pause when hidden
@@ -51,6 +55,15 @@ web/            index.html + vite bootstrap + manifest (installable on a phone h
   scripts/        elevenlabs-voice.ts + coach-lines.ts: generate a coach pack with ElevenLabs
                   (key in web/.env.local, git-ignored)
 ```
+
+## Playing on Great Friends Games
+
+The site (greatfriendsgames.com, a separate repo) hosts this app and keeps a signed-in player's
+history in its database. The page's bridge script and `workout-web` talk through window events:
+`gfg:workouts` (a request, JSON), `gfg:workouts-reply`, `gfg:ready`, `gfg:signin`. Without the
+bridge nobody answers and the app keeps everything in the browser, so the public build needs no
+switch. `src/sync.rs` documents the messages; the site has the other half, so change both together.
+The site builds with `bun install --frozen-lockfile`: keep `web/bun.lock` committed.
 
 ## Build, test, run
 

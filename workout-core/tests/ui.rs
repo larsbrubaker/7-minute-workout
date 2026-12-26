@@ -115,6 +115,13 @@ fn every_screen_paints_at_phone_and_desktop_sizes() {
         h.state.start_workout();
         assert!(h.colour_count() > 20, "workout looks blank at {size:?}");
         h.snapshot("workout");
+        let mut t = Instant::now();
+        h.state.tick(t);
+        for _ in 0..(16 * 4 + 1) {
+            t += Duration::from_millis(250);
+            h.state.tick(t);
+        }
+        h.snapshot("workout-working");
         h.finish_workout();
         assert_eq!(h.state.screen(), Screen::Complete);
         for _ in 0..20 {
@@ -157,8 +164,10 @@ fn the_middle_control_pauses_and_resumes() {
 #[test]
 fn the_start_button_starts_a_workout() {
     let mut h = Harness::new(PHONE);
-    // Header (196) and the button's top margin (18) below the page's top padding (18).
-    h.click(PHONE.width / 2.0, 18.0 + 196.0 + 18.0 + 32.0);
+    // Below the page's top padding (18): the header (196), the moving picture under its margin
+    // (14), then the button's own margin (14).
+    let picture = 14.0 + workout_core::ui::hero::HERO_HEIGHT;
+    h.click(PHONE.width / 2.0, 18.0 + 196.0 + picture + 14.0 + 32.0);
     assert_eq!(h.state.screen(), Screen::Workout);
     assert!(!h
         .platform

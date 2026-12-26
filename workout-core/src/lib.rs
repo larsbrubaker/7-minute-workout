@@ -14,6 +14,7 @@
 //! - [`session`] — the running workout and the coach's cues.
 //! - [`history`] — logged workouts, stats and streaks.
 //! - [`persist`] — the saved JSON blob.
+//! - [`sync`] — keeping the history in the player's account on a site that has them.
 //! - [`platform`] — the seam to the browser.
 //! - [`state`] — `AppState`: screens, session, settings, history; cues to platform calls.
 //! - [`figure`] — the animated exercise illustrations.
@@ -35,6 +36,7 @@ pub mod platform;
 pub mod session;
 pub mod settings;
 pub mod state;
+pub mod sync;
 pub mod theme;
 pub mod ui;
 pub mod voice;

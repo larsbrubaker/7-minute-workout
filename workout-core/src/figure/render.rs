@@ -1,18 +1,20 @@
-//! Paints the exercise illustration: the figure (a rounded "mannequin" in shirt, shorts and
-//! shoes), its shadow, and the prop it uses (wall, chair, dumbbells or mat), scaled to fit a
-//! widget rect.
+//! Paints the exercise illustration: the figure (`body.rs`), the shadows it casts, the prop it
+//! uses (wall, chair or dumbbells) and the mat, scaled to fit a widget rect; and, for the big
+//! picture on the workout screen, the room behind it ([`paint_room`]).
 //!
 //! Everything is vector paths through agg-gui's `DrawCtx`, so it is crisp at any size and on
 //! any display. The world-to-screen fit ([`Fit`]) is computed from the whole motion's extent,
-//! so the figure does not jump around as it moves. Far-side limbs are drawn darker and first,
-//! near-side limbs last, which gives depth without a 3D renderer.
+//! so the figure does not jump around as it moves.
 
-use agg_gui::{Color, DrawCtx, LineCap, LineJoin, Rect};
+use agg_gui::draw_ctx::{GradientSpread, GradientStop, RadialGradientPaint};
+use agg_gui::{Color, DrawCtx, LineCap, LineJoin, Rect, TransAffine};
 
 use crate::exercises::{Exercise, ExerciseId, Prop};
 
+use super::body::{paint_figure, DUMBBELL_HALF, FRONT_CHEST};
+use super::brush::{darker, floor_shadow, lighter, linear};
 use super::motions::{View, DIP_CHAIR, SEAT_Y, STEP_CHAIR, WALL_X};
-use super::skeleton::{Side, Skeleton, HEAD_RADIUS, LIMB_RADIUS, TORSO_RADIUS, V2};
+use super::skeleton::{Skeleton, HEAD_RADIUS, LIMB_RADIUS, TORSO_RADIUS, V2};
 use super::Motion;
 
 /// Colours of the figure and its props.
@@ -21,7 +23,9 @@ pub struct FigureStyle {
     pub shirt: Color,
     pub skin: Color,
     pub shorts: Color,
+    pub sock: Color,
     pub shoes: Color,
+    pub sole: Color,
     pub hair: Color,
     pub prop: Color,
     pub prop_edge: Color,
@@ -67,8 +71,6 @@ fn chair_for(id: ExerciseId) -> Option<((f64, f64), bool)> {
 }
 
 const CHAIR_BACK: f64 = 0.44;
-/// Half the length of a dumbbell's handle and plates.
-const DUMBBELL_HALF: f64 = 0.11;
 /// Seen from the front, how far each shoulder sits from the torso's centre line.
 const FRONT_SHOULDER: f64 = 0.105;
 /// Seen from the front, how far each hip joint sits from the centre line.
@@ -128,7 +130,14 @@ pub fn scene_bounds(ex: &Exercise, motion: &Motion) -> WorldBox {
         b.include(s.far.hand, hand_reach);
         b.include(s.head, HEAD_RADIUS + 0.01);
         b.include(s.hip, TORSO_RADIUS);
-        b.include(s.neck, TORSO_RADIUS);
+        b.include(
+            s.neck,
+            if motion.view == View::Front {
+                FRONT_CHEST
+            } else {
+                TORSO_RADIUS
+            },
+        );
     }
     if let Some(((l, r), _)) = chair_for(ex.id) {
         b.include(V2::new(l, 0.0), 0.0);
@@ -172,6 +181,12 @@ impl Fit {
         }
     }
 
+    /// `p` on screen.
+    pub(super) fn at(&self, p: V2) -> V2 {
+        let (x, y) = self.pt(p);
+        V2::new(x, y)
+    }
+
     fn pt(&self, p: V2) -> (f64, f64) {
         let x = match self.mirror {
             Some(axis) => 2.0 * axis - p.x,
@@ -179,29 +194,6 @@ impl Fit {
         };
         (self.ox + x * self.scale, self.oy + p.y * self.scale)
     }
-}
-
-fn shade(c: Color, amount: f32) -> Color {
-    c.lerp(Color::black(), amount).with_alpha(c.a)
-}
-
-fn bone(ctx: &mut dyn DrawCtx, fit: &Fit, a: V2, b: V2, radius: f64, color: Color) {
-    let (x1, y1) = fit.pt(a);
-    let (x2, y2) = fit.pt(b);
-    ctx.set_stroke_color(color);
-    ctx.set_line_width(2.0 * radius * fit.scale);
-    ctx.begin_path();
-    ctx.move_to(x1, y1);
-    ctx.line_to(x2, y2);
-    ctx.stroke();
-}
-
-fn dot(ctx: &mut dyn DrawCtx, fit: &Fit, c: V2, radius: f64, color: Color) {
-    let (x, y) = fit.pt(c);
-    ctx.set_fill_color(color);
-    ctx.begin_path();
-    ctx.circle(x, y, radius * fit.scale);
-    ctx.fill();
 }
 
 fn rect_world(ctx: &mut dyn DrawCtx, fit: &Fit, x0: f64, y0: f64, x1: f64, y1: f64, r: f64) {
@@ -220,17 +212,26 @@ fn paint_props(
     world: &WorldBox,
     style: &FigureStyle,
 ) {
-    // Floor: a mat for floor work, a thin line otherwise.
-    ctx.set_fill_color(style.mat);
-    rect_world(
-        ctx,
-        fit,
-        world.min.x + 0.02,
-        -0.035,
-        world.max.x - 0.02,
-        0.0,
-        0.015,
-    );
+    // The mat, seen slightly from above: a slab with a lit top.
+    let (l, r) = (world.min.x - 0.03, world.max.x + 0.03);
+    let slab = |ctx: &mut dyn DrawCtx, top: f64, bottom: f64, color: Color| {
+        let pts = [(l + 0.05, top), (r - 0.05, top), (r, bottom), (l, bottom)];
+        ctx.set_fill_color(color);
+        ctx.begin_path();
+        for (i, (x, y)) in pts.into_iter().enumerate() {
+            let p = fit.at(V2::new(x, y));
+            if i == 0 {
+                ctx.move_to(p.x, p.y);
+            } else {
+                ctx.line_to(p.x, p.y);
+            }
+        }
+        ctx.close_path();
+        ctx.fill();
+    };
+    slab(ctx, 0.022, -0.04, style.mat);
+    rect_world(ctx, fit, l, -0.055, r, -0.038, 0.004);
+    ctx.set_fill_color(darker(style.mat, 0.35));
     ctx.fill();
     if ex.prop == Prop::Wall {
         ctx.set_fill_color(style.prop);
@@ -268,127 +269,9 @@ fn paint_props(
         ctx.fill();
         rect_world(ctx, fit, l, SEAT_Y - 0.05, r, SEAT_Y, 0.02);
         ctx.fill();
-    }
-}
-
-/// A dumbbell in the hand at the end of `side`'s arm. Side on, it is seen end-on (a plate);
-/// from the front, it lies across the forearm.
-fn paint_dumbbell(
-    ctx: &mut dyn DrawCtx,
-    fit: &Fit,
-    side: &Side,
-    view: View,
-    plate: Color,
-    bar: Color,
-) {
-    match view {
-        View::Side => {
-            dot(ctx, fit, side.hand, 0.085, plate);
-            dot(ctx, fit, side.hand, 0.032, bar);
-        }
-        View::Front => {
-            let along = side.hand.minus(side.elbow);
-            let len = along.len().max(1e-9);
-            let across = V2::new(-along.y / len, along.x / len);
-            let end = |k: f64| side.hand.plus(across.scale(k));
-            bone(
-                ctx,
-                fit,
-                end(-DUMBBELL_HALF),
-                end(DUMBBELL_HALF),
-                0.018,
-                bar,
-            );
-            for k in [-1.0, 1.0] {
-                bone(ctx, fit, end(k * 0.07), end(k * DUMBBELL_HALF), 0.05, plate);
-            }
-        }
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn paint_limbs(
-    ctx: &mut dyn DrawCtx,
-    fit: &Fit,
-    s: &Skeleton,
-    near: bool,
-    view: View,
-    style: &FigureStyle,
-    dumbbells: bool,
-) {
-    // From the front, limbs hang from the shoulders and hips beside the torso.
-    let (arm, leg) = front_spread(s, view);
-    let sign = if near { 1.0 } else { -1.0 };
-    let shoulder = s.shoulder.plus(arm.scale(sign));
-    let hip = s.hip.plus(leg.scale(sign));
-    let spread = spread_skeleton(s, view);
-    let side = if near { &spread.near } else { &spread.far };
-    let dim = if near || view == View::Front {
-        0.0
-    } else {
-        0.28
-    };
-    let shorts = shade(style.shorts, dim);
-    let skin = shade(style.skin, dim);
-    let shirt = shade(style.shirt, dim);
-    let shoes = shade(style.shoes, dim);
-    let foot_len = if view == View::Front { 0.55 } else { 1.0 };
-    let r = LIMB_RADIUS;
-    // Leg.
-    bone(ctx, fit, hip, side.knee, r * 1.25, shorts);
-    bone(ctx, fit, side.knee, side.ankle, r, skin);
-    let toe = side.ankle.lerp(side.toe, foot_len);
-    bone(ctx, fit, side.ankle, toe, r * 0.95, shoes);
-    // Arm.
-    bone(ctx, fit, shoulder, side.elbow, r * 1.05, shirt);
-    bone(ctx, fit, side.elbow, side.hand, r * 0.85, skin);
-    if dumbbells {
-        let plate = shade(Color::from_rgb8(0xa3, 0xad, 0xbd), dim);
-        let bar = shade(Color::from_rgb8(0x5d, 0x67, 0x79), dim);
-        paint_dumbbell(ctx, fit, side, view, plate, bar);
-    }
-    dot(ctx, fit, side.hand, r * 1.05, skin);
-}
-
-fn paint_head(ctx: &mut dyn DrawCtx, fit: &Fit, s: &Skeleton, view: View, style: &FigureStyle) {
-    let up = V2::dir(s.head_angle);
-    // Facing +x with the head upright, "forward" is +x. (A mirrored fit reflects it with
-    // everything else.)
-    let forward = V2::new(up.y, -up.x);
-    bone(ctx, fit, s.neck, s.head, 0.04, style.skin);
-    match view {
-        View::Side => {
-            dot(
-                ctx,
-                fit,
-                s.head.plus(up.scale(0.02)).minus(forward.scale(0.025)),
-                HEAD_RADIUS,
-                style.hair,
-            );
-            dot(
-                ctx,
-                fit,
-                s.head.plus(forward.scale(0.014)).minus(up.scale(0.012)),
-                HEAD_RADIUS * 0.9,
-                style.skin,
-            );
-        }
-        View::Front => {
-            dot(
-                ctx,
-                fit,
-                s.head.plus(up.scale(0.022)),
-                HEAD_RADIUS,
-                style.hair,
-            );
-            dot(
-                ctx,
-                fit,
-                s.head.minus(up.scale(0.012)),
-                HEAD_RADIUS * 0.9,
-                style.skin,
-            );
-        }
+        ctx.set_fill_color(lighter(style.prop, 0.18));
+        rect_world(ctx, fit, l + 0.01, SEAT_Y - 0.016, r - 0.01, SEAT_Y, 0.008);
+        ctx.fill();
     }
 }
 
@@ -405,42 +288,131 @@ pub fn paint_scene(
     mirror: bool,
     max_scale: f64,
 ) {
+    let (world, fit) = scene_fit(rect, ex, motion, mirror, max_scale);
+    ctx.set_line_cap(LineCap::Round);
+    ctx.set_line_join(LineJoin::Round);
+
+    paint_props(ctx, &fit, ex, &world, style);
+    // Shadows: one under the body, fainter the higher it is, and one under each foot and hand
+    // near the floor.
+    let height = skeleton.hip.y.clamp(0.0, 1.2) as f32;
+    let shadow = |k: f32| style.shadow.with_alpha(style.shadow.a * k);
+    let floor = |x: f64| V2::new(x, -0.012);
+    floor_shadow(
+        ctx,
+        &fit,
+        floor(skeleton.hip.x),
+        0.4,
+        shadow(1.0 - 0.5 * height),
+    );
+    let spread = spread_skeleton(skeleton, motion.view);
+    for side in [&spread.far, &spread.near] {
+        for p in [side.ankle.lerp(side.toe, 0.5), side.hand] {
+            let near_floor = (1.0 - p.y / 0.3).clamp(0.0, 1.0) as f32;
+            if near_floor > 0.0 {
+                floor_shadow(ctx, &fit, floor(p.x), 0.15, shadow(near_floor));
+            }
+        }
+    }
+    paint_figure(
+        ctx,
+        &fit,
+        skeleton,
+        motion.view,
+        style,
+        ex.prop == Prop::Dumbbells,
+    );
+}
+
+/// The extent of `ex`'s scene and how it fits `rect`.
+fn scene_fit(
+    rect: Rect,
+    ex: &Exercise,
+    motion: &Motion,
+    mirror: bool,
+    max_scale: f64,
+) -> (WorldBox, Fit) {
     let world = scene_bounds(ex, motion);
     let pad = (rect.width.min(rect.height) * 0.06).clamp(2.0, 24.0);
     let mut fit = Fit::new(&world, rect, pad, max_scale);
     if mirror {
         fit.mirror = Some((world.min.x + world.max.x) / 2.0);
     }
-    ctx.set_line_cap(LineCap::Round);
-    ctx.set_line_join(LineJoin::Round);
+    (world, fit)
+}
 
-    paint_props(ctx, &fit, ex, &world, style);
-
-    // Contact shadow under the body.
-    let (sx, sy) = fit.pt(V2::new(skeleton.hip.x, 0.0));
-    ctx.set_fill_color(style.shadow);
+/// The room behind the big picture, filling `rect` with rounded corners: a wall, the floor the
+/// figure stands on, and a pool of `glow` light (the phase's colour) behind the figure. Paint
+/// it before [`paint_scene`], with the `scene` rect that is given (it may be part of `rect`).
+#[allow(clippy::too_many_arguments)]
+pub fn paint_room(
+    ctx: &mut dyn DrawCtx,
+    rect: Rect,
+    scene: Rect,
+    radius: f64,
+    ex: &Exercise,
+    motion: &Motion,
+    glow: Color,
+    max_scale: f64,
+) {
+    let (_, fit) = scene_fit(scene, ex, motion, false, max_scale);
+    let (x0, y0, x1, y1) = (rect.x, rect.y, rect.x + rect.width, rect.y + rect.height);
+    let radius = radius.min(rect.width / 2.0).min(rect.height / 2.0);
+    let wall = Color::from_rgb8(0x1d, 0x27, 0x3d);
+    ctx.set_fill_linear_gradient(linear(
+        (x0, y1),
+        (x0, y0),
+        &[(0.0, darker(wall, 0.22)), (1.0, lighter(wall, 0.07))],
+    ));
     ctx.begin_path();
-    ctx.ellipse(
-        sx,
-        sy,
-        0.42 * fit.scale,
-        0.035 * fit.scale,
-        0.0,
-        0.0,
-        std::f64::consts::TAU,
-        true,
-    );
+    ctx.rounded_rect(x0, y0, rect.width, rect.height, radius);
     ctx.fill();
 
-    let dumbbells = ex.prop == Prop::Dumbbells;
-    paint_limbs(ctx, &fit, skeleton, false, motion.view, style, dumbbells);
-    // Shorts at the pelvis, then the shirt up to the neck.
-    let up = skeleton.neck.minus(skeleton.hip);
-    let waist = skeleton.hip.plus(up.scale(0.22));
-    bone(ctx, &fit, skeleton.hip, waist, TORSO_RADIUS, style.shorts);
-    bone(ctx, &fit, waist, skeleton.neck, TORSO_RADIUS, style.shirt);
-    paint_head(ctx, &fit, skeleton, motion.view, style);
-    paint_limbs(ctx, &fit, skeleton, true, motion.view, style, dumbbells);
+    // The light, kept inside the card.
+    let r = rect.width.min(rect.height) * 0.5;
+    let (cx, cy) = (x0 + rect.width / 2.0, y0 + rect.height / 2.0);
+    ctx.set_fill_radial_gradient(RadialGradientPaint {
+        cx,
+        cy,
+        r,
+        fx: cx,
+        fy: cy,
+        fr: 0.0,
+        transform: TransAffine::new(),
+        spread: GradientSpread::Pad,
+        stops: [(0.0, 0.26), (0.55, 0.1), (1.0, 0.0)]
+            .into_iter()
+            .map(|(offset, a)| GradientStop {
+                offset,
+                color: glow.with_alpha(a),
+            })
+            .collect(),
+    });
+    ctx.begin_path();
+    ctx.circle(cx, cy, r);
+    ctx.fill();
+
+    // The floor meets the wall a little above where the figure stands.
+    let skirting = (fit.at(V2::new(0.0, 0.1)).y).clamp(y0 + radius, y1 - radius);
+    let floor = Color::from_rgb8(0x2a, 0x36, 0x52);
+    ctx.set_fill_linear_gradient(linear(
+        (x0, skirting),
+        (x0, y0),
+        &[(0.0, darker(floor, 0.3)), (1.0, floor)],
+    ));
+    ctx.begin_path();
+    ctx.move_to(x0, skirting);
+    ctx.line_to(x1, skirting);
+    ctx.line_to(x1, y0 + radius);
+    ctx.quad_to(x1, y0, x1 - radius, y0);
+    ctx.line_to(x0 + radius, y0);
+    ctx.quad_to(x0, y0, x0, y0 + radius);
+    ctx.close_path();
+    ctx.fill();
+    ctx.set_fill_color(Color::rgba(1.0, 1.0, 1.0, 0.07));
+    ctx.begin_path();
+    ctx.rect(x0, skirting, rect.width, 1.5);
+    ctx.fill();
 }
 
 #[cfg(test)]

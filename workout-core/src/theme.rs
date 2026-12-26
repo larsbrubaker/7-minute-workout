@@ -62,12 +62,14 @@ pub fn figure_style(shirt: Color) -> FigureStyle {
     FigureStyle {
         shirt,
         skin: Color::from_rgb8(0xf1, 0xc2, 0x9a),
-        shorts: Color::from_rgb8(0x3b, 0x4a, 0x6b),
-        shoes: Color::from_rgb8(0xe8, 0xec, 0xf4),
+        shorts: Color::from_rgb8(0x44, 0x57, 0x82),
+        sock: Color::from_rgb8(0xe8, 0xec, 0xf4),
+        shoes: REST,
+        sole: Color::from_rgb8(0xf3, 0xf5, 0xfa),
         hair: Color::from_rgb8(0x3a, 0x27, 0x1c),
         prop: Color::from_rgb8(0x3a, 0x46, 0x62),
         prop_edge: Color::from_rgb8(0x4b, 0x59, 0x7a),
-        mat: Color::from_rgb8(0x26, 0x31, 0x49),
+        mat: Color::from_rgb8(0x3d, 0x4f, 0x7d),
         shadow: Color::rgba(0.0, 0.0, 0.0, 0.35),
     }
 }

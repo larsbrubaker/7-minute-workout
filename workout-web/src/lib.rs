@@ -11,6 +11,11 @@
 //! - **beeps** — short Web Audio oscillator tones;
 //! - **wake lock** — `navigator.wakeLock` (re-taken when the page becomes visible again);
 //! - **storage** — the history and settings blob in `localStorage` under [`STORAGE_KEY`];
+//! - **account** — on greatfriendsgames.com the site's own script joins the page and carries
+//!   history to and from the player's account. This crate only dispatches and hears events on
+//!   `window`: `gfg:workouts` (a request) and `gfg:signin` out, `gfg:ready` and
+//!   `gfg:workouts-reply` in. Anywhere else nobody answers and nothing leaves the browser.
+//!   Each account has its own saved copy, `<STORAGE_KEY>.account.<account>`;
 //! - **clock** — the local date and minute from JavaScript's `Date`.
 //!
 //! The browser's voice list and the voices index arrive after start-up; the JavaScript side
@@ -49,6 +54,14 @@ const CANVAS_ID: &str = "workout-canvas";
 
 /// The `localStorage` key of the saved blob.
 pub const STORAGE_KEY: &str = "seven-minute-workout.v1";
+
+/// The `localStorage` key naming the account last signed in here.
+const ACCOUNT_KEY: &str = "seven-minute-workout.account";
+
+/// Where an account's saved blob lives.
+fn account_storage(account: &str) -> LocalStorageSettings {
+    LocalStorageSettings::new(format!("{STORAGE_KEY}.account.{account}"))
+}
 
 #[wasm_bindgen(inline_js = r#"
 let unlocked = false;
@@ -256,6 +269,32 @@ export function sw_now() {
     + d.getHours() * 60 + d.getMinutes();
 }
 
+let siteThere = false;
+
+export function sw_watch_site(ready, reply) {
+  window.addEventListener('gfg:ready', () => { siteThere = true; ready(); });
+  window.addEventListener('gfg:workouts-reply', (e) => {
+    siteThere = true;
+    const d = e.detail || {};
+    reply(Number(d.status) || 0, String(d.body ?? ''));
+  });
+}
+
+// Dispatched whether or not the site's script has loaded: it may have said it is ready before
+// this module was here to hear it, and its reply is then the first sign of it.
+export function sw_send_sync(request) {
+  window.dispatchEvent(new CustomEvent('gfg:workouts', { detail: request }));
+  return siteThere;
+}
+
+export function sw_sign_in() {
+  window.dispatchEvent(new CustomEvent('gfg:signin'));
+}
+
+export function sw_forget(key) {
+  try { window.localStorage.removeItem(key); } catch (e) {}
+}
+
 export function sw_random() {
   return Math.random();
 }
@@ -278,6 +317,10 @@ extern "C" {
     fn sw_tone(freq: f64, ms: f64, volume: f64, delay_ms: f64, kind: &str);
     fn sw_keep_awake(on: bool);
     fn sw_now() -> f64;
+    fn sw_watch_site(ready: &Closure<dyn FnMut()>, reply: &Closure<dyn FnMut(f64, String)>);
+    fn sw_send_sync(request: &str) -> bool;
+    fn sw_sign_in();
+    fn sw_forget(key: &str);
     fn sw_random() -> f64;
     fn sw_url_param(name: &str) -> Option<String>;
 }
@@ -338,6 +381,29 @@ impl Platform for WebPlatform {
     fn random(&self) -> f64 {
         sw_random()
     }
+    fn load_account(&self, account: &str) -> Option<String> {
+        account_storage(account).load()
+    }
+    fn save_account(&self, account: &str, blob: &str) {
+        let _ = account_storage(account).save(blob);
+    }
+    fn last_account(&self) -> Option<String> {
+        LocalStorageSettings::new(ACCOUNT_KEY).load()
+    }
+    fn set_last_account(&self, account: Option<&str>) {
+        match account {
+            Some(account) => {
+                let _ = LocalStorageSettings::new(ACCOUNT_KEY).save(account);
+            }
+            None => sw_forget(ACCOUNT_KEY),
+        }
+    }
+    fn send_sync(&self, request: &str) -> bool {
+        sw_send_sync(request)
+    }
+    fn open_sign_in(&self) {
+        sw_sign_in();
+    }
 }
 
 /// Hand the browser's voices and the voices index to `state` whenever either changes.
@@ -371,6 +437,21 @@ fn watch_voices(state: &AppState) {
     cb.forget();
 }
 
+/// Keep `state` in step with the player's account, if a site with accounts is there.
+fn watch_site(state: &AppState) {
+    let s = state.clone();
+    let ready = Closure::<dyn FnMut()>::new(move || s.site_ready());
+    let s = state.clone();
+    let reply = Closure::<dyn FnMut(f64, String)>::new(move |status: f64, body: String| {
+        s.site_replied(status as u16, &body);
+    });
+    sw_watch_site(&ready, &reply);
+    // They live as long as the page.
+    ready.forget();
+    reply.forget();
+    state.site_ready();
+}
+
 /// Pauses a running workout when the page goes to the background.
 struct Host {
     state: AppState,
@@ -401,6 +482,7 @@ pub fn main() -> Result<(), JsValue> {
             state.use_demo_history();
         }
         watch_voices(&state);
+        watch_site(&state);
         Ok((build_app(&state, &fonts), Host { state }))
     })
     .map_err(|err| JsValue::from_str(&err.to_string()))

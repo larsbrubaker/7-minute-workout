@@ -27,10 +27,10 @@ use crate::settings::{
     choice_index, Settings, GET_READY_CHOICES, REST_CHOICES, ROUND_BREAK_SECS, ROUND_CHOICES,
     WORK_CHOICES,
 };
-use crate::state::{AppState, SettingsTab};
+use crate::state::{AppState, Keeping, SettingsTab};
 use crate::theme;
 
-use super::home::{quiet_button_theme, scroll_page, section_label};
+use super::home::{accent_button_theme, quiet_button_theme, scroll_page, section_label};
 use super::kit::LiveLabel;
 
 /// A labelled row: title and hint on the left, `control` on the right.
@@ -204,6 +204,26 @@ fn timing_tab(state: &AppState, fonts: &Fonts) -> FlexColumn {
         ))
 }
 
+/// Where the history is kept, in a sentence or two.
+pub fn keeping_note(keeping: Keeping) -> String {
+    match keeping {
+        Keeping::Device => {
+            "Your history and settings stay on this device. Nothing is sent anywhere.".into()
+        }
+        Keeping::Guest => "Your history and settings stay on this device. Sign in to keep them in \
+                           your Great Friends Games account and see them on all your devices."
+            .into(),
+        Keeping::Account => "Your history and settings are saved in your Great Friends Games \
+                             account, so they are on every device you sign in on."
+            .into(),
+        Keeping::Waiting(n) => format!(
+            "Your history is in your Great Friends Games account. {n} {} on this device still \
+             waiting to be saved there.",
+            if n == 1 { "change is" } else { "changes are" }
+        ),
+    }
+}
+
 /// The More tab.
 fn more_tab(state: &AppState, fonts: &Fonts) -> FlexColumn {
     let mut column = FlexColumn::new()
@@ -214,10 +234,19 @@ fn more_tab(state: &AppState, fonts: &Fonts) -> FlexColumn {
             toggle(state, |s| s.keep_awake, |s, v| s.keep_awake = v),
         ))
         .add(section_label(fonts, "YOUR DATA"))
-        .add(note(
-            fonts,
-            "Your history and settings stay in this browser on this device. Nothing is sent anywhere.",
+        .add(note(fonts, &keeping_note(state.keeping())));
+    if state.keeping() == Keeping::Guest {
+        let s = state.clone();
+        column = column.add(Box::new(
+            Button::new("Sign in", Arc::clone(&fonts.bold))
+                .with_font_size(15.0)
+                .with_theme(accent_button_theme())
+                .with_h_anchor(HAnchor::STRETCH)
+                .with_min_size(Size::new(0.0, 48.0))
+                .with_margin(Insets::from_sides(0.0, 0.0, 0.0, 10.0))
+                .on_click(move || s.sign_in()),
         ));
+    }
     if let Some(err) = state.load_error() {
         column = column.add(Box::new(
             Label::new(

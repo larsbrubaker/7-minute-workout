@@ -14,6 +14,7 @@
 //! - [`thumb`] — exercise pictures that play their motion on hover.
 
 pub mod complete;
+pub mod hero;
 pub mod history;
 pub mod home;
 pub mod kit;

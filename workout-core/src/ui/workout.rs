@@ -17,7 +17,7 @@ use agg_gui::{
 };
 use web_time::Instant;
 
-use crate::figure::{motion, paint_scene, Motion};
+use crate::figure::{motion, paint_room, paint_scene, Motion};
 use crate::fonts::{fa, Fonts};
 use crate::plan::{format_clock, SegmentKind};
 use crate::session::Session;
@@ -155,10 +155,23 @@ impl WorkoutView {
     fn paint_ring(&self, ctx: &mut dyn DrawCtx, snap: &Snapshot, cx: f64, cy: f64, radius: f64) {
         let color = phase_color(snap.kind);
         let width = (radius * 0.13).max(6.0);
-        // Glow.
-        ctx.set_fill_color(color.with_alpha(0.08));
+        // Glow, which beats on each of the last three seconds.
+        let left_secs = snap.remaining.max(0.0);
+        let beat = if left_secs < 3.0 && left_secs > 0.0 && !snap.paused {
+            (left_secs.ceil() - left_secs) as f32
+        } else {
+            1.0
+        };
+        let beat = 1.0 - beat;
+        for (grow, alpha) in [(1.5, 0.05), (1.1, 0.07)] {
+            ctx.set_fill_color(color.with_alpha(alpha + 0.16 * beat));
+            ctx.begin_path();
+            ctx.circle(cx, cy, radius + width * grow);
+            ctx.fill();
+        }
+        ctx.set_fill_color(theme::BG);
         ctx.begin_path();
-        ctx.circle(cx, cy, radius + width * 1.2);
+        ctx.circle(cx, cy, radius);
         ctx.fill();
         ctx.set_line_cap(LineCap::Round);
         ctx.set_line_width(width);
@@ -174,6 +187,15 @@ impl WorkoutView {
             ctx.begin_path();
             ctx.arc_to(cx, cy, radius, start, end, false);
             ctx.stroke();
+            // A bright bead at the moving end.
+            ctx.set_fill_color(theme::TEXT);
+            ctx.begin_path();
+            ctx.circle(
+                cx + radius * end.cos(),
+                cy + radius * end.sin(),
+                width * 0.26,
+            );
+            ctx.fill();
         }
         let secs = snap.remaining.max(0.0).ceil() as u64;
         ctx.set_fill_color(theme::TEXT);
@@ -360,9 +382,17 @@ impl Widget for WorkoutView {
                 (body.x + body.width / 2.0, body.y + ring_h / 2.0, ring_r),
             )
         };
-        // Figure card.
-        fill_round_rect(ctx, figure_rect, 20.0, theme::CARD);
         let m = self.motion_for(snap.id);
+        paint_room(
+            ctx,
+            figure_rect,
+            figure_rect,
+            20.0,
+            &exercise,
+            m,
+            phase_color(snap.kind),
+            260.0,
+        );
         let skeleton = m.sample(figure_t);
         paint_scene(
             ctx,

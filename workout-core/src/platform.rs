@@ -44,6 +44,27 @@ pub trait Platform {
     fn save(&self, blob: &str);
     /// A random number in 0..1 (which take of a recording plays).
     fn random(&self) -> f64;
+
+    // On a site with accounts (`sync.rs`). A platform without one leaves these alone.
+
+    /// The saved blob of an account that has signed in on this device.
+    fn load_account(&self, _account: &str) -> Option<String> {
+        None
+    }
+    /// Save an account's blob, apart from the guest's.
+    fn save_account(&self, _account: &str, _blob: &str) {}
+    /// The account last signed in here, if it has not signed out.
+    fn last_account(&self) -> Option<String> {
+        None
+    }
+    fn set_last_account(&self, _account: Option<&str>) {}
+    /// Send the site a `sync::Request`; the answer comes back to `AppState::site_replied`.
+    /// Returns false when there is no site to answer it.
+    fn send_sync(&self, _request: &str) -> bool {
+        false
+    }
+    /// Open the site's sign-in page.
+    fn open_sign_in(&self) {}
 }
 
 /// A platform for tests: records calls, stores the blob in memory, and reports a fixed "now"
@@ -53,6 +74,11 @@ pub struct RecordingPlatform {
     pub blob: RefCell<Option<String>>,
     pub now: RefCell<LocalNow>,
     seed: Cell<u64>,
+    /// Whether a site with accounts is there, and the requests sent to it.
+    pub site: Cell<bool>,
+    pub sent: RefCell<Vec<String>>,
+    pub accounts: RefCell<std::collections::HashMap<String, String>>,
+    pub last: RefCell<Option<String>>,
 }
 
 impl RecordingPlatform {
@@ -66,6 +92,10 @@ impl RecordingPlatform {
                 minute: 7 * 60,
             }),
             seed: Cell::new(0x2545_f491),
+            site: Cell::new(false),
+            sent: RefCell::default(),
+            accounts: RefCell::default(),
+            last: RefCell::default(),
         }
     }
 
@@ -129,5 +159,28 @@ impl Platform for RecordingPlatform {
             .wrapping_add(1_442_695_040_888_963_407);
         self.seed.set(s);
         (s >> 11) as f64 / (1u64 << 53) as f64
+    }
+    fn load_account(&self, account: &str) -> Option<String> {
+        self.accounts.borrow().get(account).cloned()
+    }
+    fn save_account(&self, account: &str, blob: &str) {
+        self.accounts
+            .borrow_mut()
+            .insert(account.to_string(), blob.to_string());
+    }
+    fn last_account(&self) -> Option<String> {
+        self.last.borrow().clone()
+    }
+    fn set_last_account(&self, account: Option<&str>) {
+        *self.last.borrow_mut() = account.map(str::to_string);
+    }
+    fn send_sync(&self, request: &str) -> bool {
+        if self.site.get() {
+            self.sent.borrow_mut().push(request.to_string());
+        }
+        self.site.get()
+    }
+    fn open_sign_in(&self) {
+        self.calls.borrow_mut().push("sign in".into());
     }
 }

@@ -39,7 +39,8 @@ Linux builds need ALSA development headers (`libasound2-dev` on Ubuntu).
 - **Big, glanceable timer**: a colour per phase (get ready, work, rest), a countdown ring and a
   progress strip of every exercise. Pause, skip back or forward, or end early.
 - **History**: workouts, current and best streak, active time, a month calendar (tap a day for
-  its workouts) and your recent sessions. Saved locally, separately for the desktop app and browser.
+  its workouts) and your recent sessions. Saved locally, separately for the desktop app and browser. On Great Friends Games, a
+  signed-in player's history and settings are kept in their account and follow them between devices.
 - **Settings**, in tabs: the routine; exercise and rest length, get-ready time and 1–3 rounds;
   the coach's voice and beeps; keeping the screen awake and your data.
 

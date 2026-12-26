@@ -4,7 +4,7 @@
 //!
 //! Split by topic: this file holds the screens, the workout and the history; `coach.rs` the
 //! coach's voice (voice packs, browser voices, saying utterances); `routine.rs` editing the
-//! routine and the Settings screen's tabs.
+//! routine and the Settings screen's tabs; `sync.rs` the player's account on a site with one.
 //!
 //! Widgets hold a cheap clone (`Rc` inside) and read it while painting; buttons call its
 //! methods. Two counters tell the widget tree when to rebuild (agg-gui `Rebuilder`s key on
@@ -15,8 +15,10 @@
 
 mod coach;
 mod routine;
+mod sync;
 
 pub use routine::{SettingsTab, UNDO_DEPTH};
+pub use sync::Keeping;
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -82,6 +84,18 @@ struct Inner {
     /// The browser's speech-synthesis voices.
     system_voices: Vec<SystemVoice>,
     takes: TakePicker,
+    account: sync::AccountState,
+    /// Showing the made-up history: nothing is saved or sent.
+    demo: bool,
+}
+
+/// The saved data, or fresh data and why the saved could not be read.
+fn load_or_default(blob: Option<String>) -> (persist::SaveData, Option<String>) {
+    match blob.as_deref().map(persist::load) {
+        None => (persist::SaveData::default(), None),
+        Some(Ok(data)) => (data, None),
+        Some(Err(err)) => (persist::SaveData::default(), Some(err)),
+    }
 }
 
 /// See the module docs.
@@ -95,19 +109,18 @@ impl AppState {
     /// The state, loaded from the platform's saved blob.
     pub fn new(platform: Rc<dyn Platform>) -> Self {
         let today = platform.now().date;
-        let (settings, history, can_save, load_error) = match platform.load() {
-            None => (Settings::default(), History::default(), true, None),
-            Some(blob) => match persist::load(&blob) {
-                Ok(data) => (data.settings, data.history, true, None),
-                Err(err) => (Settings::default(), History::default(), false, Some(err)),
-            },
-        };
+        // The last account signed in here, until the site says who is.
+        let account = platform.last_account();
+        let (data, load_error) = load_or_default(match &account {
+            Some(account) => platform.load_account(account),
+            None => platform.load(),
+        });
         let inner = Inner {
             screen: Screen::Home,
             screen_version: 0,
             detail_version: 0,
-            settings,
-            history,
+            settings: data.settings,
+            history: data.history,
             session: None,
             started: None,
             last_tick: None,
@@ -115,7 +128,7 @@ impl AppState {
             calendar_month: YearMonth::of(today),
             selected_day: Some(today),
             confirm_clear: false,
-            can_save,
+            can_save: load_error.is_none(),
             load_error,
             settings_tab: SettingsTab::Routine,
             add_menu_open: false,
@@ -123,6 +136,8 @@ impl AppState {
             voice_packs: None,
             system_voices: Vec::new(),
             takes: TakePicker::default(),
+            account: sync::AccountState::saved(account, data.outbox),
+            demo: false,
         };
         let state = Self {
             inner: Rc::new(RefCell::new(inner)),
@@ -159,6 +174,7 @@ impl AppState {
         let mut inner = self.inner.borrow_mut();
         inner.history = history;
         inner.can_save = false;
+        inner.demo = true;
         Self::bump_screen(&mut inner);
     }
 
@@ -385,13 +401,16 @@ impl AppState {
             };
             let best_before = inner.history.stats(today).best_streak;
             inner.history.add(record.clone());
+            if inner.account.account.is_some() {
+                inner.account.outbox.added(crate::sync::key(&record));
+            }
             let stats = inner.history.stats(today);
             inner.outcome = Some(Outcome {
                 record,
                 streak: stats.current_streak,
                 new_best: stats.best_streak > best_before && stats.best_streak > 1,
             });
-            inner.can_save = true;
+            inner.can_save = !inner.demo;
             inner.load_error = None;
             inner.selected_day = Some(today);
             inner.calendar_month = YearMonth::of(today);
@@ -399,6 +418,7 @@ impl AppState {
             Self::bump_screen(&mut inner);
         }
         self.save();
+        self.sync();
         self.platform.keep_awake(false);
     }
 
@@ -425,9 +445,13 @@ impl AppState {
     fn save(&self) {
         let inner = self.inner.borrow();
         if inner.can_save {
-            let blob = persist::save(&inner.settings, &inner.history);
+            let blob = persist::save(&inner.settings, &inner.history, &inner.account.outbox);
+            let account = inner.account.account.clone();
             drop(inner);
-            self.platform.save(&blob);
+            match account {
+                Some(account) => self.platform.save_account(&account, &blob),
+                None => self.platform.save(&blob),
+            }
         }
     }
 
@@ -437,9 +461,13 @@ impl AppState {
             let mut inner = self.inner.borrow_mut();
             f(&mut inner.settings);
             inner.settings = inner.settings.clone().sanitized();
+            inner.account.outbox.settings = inner.account.account.is_some();
         }
         request_draw();
         self.save();
+        if self.inner.borrow().account.account.is_some() {
+            self.sync();
+        }
     }
 
     /// The workout screen's speaker button.
@@ -466,9 +494,12 @@ impl AppState {
             let mut inner = self.inner.borrow_mut();
             if inner.confirm_clear {
                 inner.confirm_clear = false;
-                inner.history = History::default();
+                let cleared = std::mem::take(&mut inner.history);
+                if inner.account.account.is_some() {
+                    inner.account.outbox.cleared(&cleared);
+                }
                 inner.outcome = None;
-                inner.can_save = true;
+                inner.can_save = !inner.demo;
                 inner.load_error = None;
                 Self::bump_screen(&mut inner);
                 true
@@ -480,6 +511,7 @@ impl AppState {
         };
         if clear {
             self.save();
+            self.sync();
         }
     }
 
@@ -581,6 +613,23 @@ mod tests {
         let outcome = state.outcome().expect("outcome");
         assert!(!outcome.record.completed);
         assert_eq!(outcome.record.exercises_done, 1);
+    }
+
+    #[test]
+    fn a_workout_in_the_demo_does_not_overwrite_the_real_history() {
+        let (state, platform) = setup();
+        *platform.blob.borrow_mut() = Some("the real history".to_string());
+        state.use_demo_history();
+        state.start_workout();
+        let mut t = Instant::now();
+        state.tick(t);
+        for _ in 0..(45 * 10) {
+            t += std::time::Duration::from_millis(100);
+            state.tick(t);
+        }
+        state.end_workout();
+        assert_eq!(state.screen(), Screen::Complete);
+        assert_eq!(platform.blob.borrow().as_deref(), Some("the real history"));
     }
 
     #[test]
