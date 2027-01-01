@@ -5523,7 +5523,7 @@ dependencies = [
 
 [[package]]
 name = "workout-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "agg-gui",
  "serde",
@@ -5533,7 +5533,7 @@ dependencies = [
 
 [[package]]
 name = "workout-native"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "agg-gui-shell",
  "chrono",
@@ -5549,7 +5549,7 @@ dependencies = [
 
 [[package]]
 name = "workout-web"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "agg-gui-web-shell",
  "wasm-bindgen",

@@ -12,7 +12,7 @@ members = ["workout-core", "workout-native", "workout-web"]
 default-members = ["workout-core", "workout-native"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 # wgpu 29 (under agg-gui-web-shell) needs 1.87; agg-rust (a path dependency of agg-gui) needs 1.88.
 rust-version = "1.88"
